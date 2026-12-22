@@ -115,18 +115,42 @@ export async function loadSample(kv: Kv, timezone: string, now: Date): Promise<E
 
 export async function setStatus(
   kv: Kv,
-  input: { eventId: string; itemId: string; status: ItemStatus; expectedVersion: number },
+  input: {
+    eventId: string;
+    itemId: string;
+    status: ItemStatus;
+    expectedVersion: number;
+    /** When marking an item live, also mark this other live item in the same location done. */
+    alsoDoneItemId?: string;
+  },
   now: Date,
 ): Promise<EventState> {
   return withLock(kv, input.eventId, async () => {
     const event = await loadEvent(kv, input.eventId);
     assertVersion(event, input.expectedVersion);
-    if (!event.items.some((i) => i.id === input.itemId)) {
+    const target = event.items.find((i) => i.id === input.itemId);
+    if (!target) {
       throw new AppError('NOT_FOUND', 'That item is no longer in this event. Reload the page.');
+    }
+    if (input.alsoDoneItemId !== undefined) {
+      const other = event.items.find((i) => i.id === input.alsoDoneItemId);
+      const sameRoom = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+      if (
+        !other ||
+        other.id === target.id ||
+        other.status !== 'live' ||
+        !sameRoom(other.location, target.location)
+      ) {
+        throw new AppError('INVALID_INPUT', 'The other item is no longer live in this location. Reload the page.');
+      }
     }
     const next: StoredEvent = {
       ...event,
-      items: event.items.map((i) => (i.id === input.itemId ? { ...i, status: input.status } : i)),
+      items: event.items.map((i) => {
+        if (i.id === input.itemId) return { ...i, status: input.status };
+        if (i.id === input.alsoDoneItemId) return { ...i, status: 'done' as const };
+        return i;
+      }),
       version: event.version + 1,
       updatedAt: now.toISOString(),
     };

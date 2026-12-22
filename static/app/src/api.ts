@@ -30,8 +30,14 @@ async function call<T>(key: string, payload?: Record<string, unknown>): Promise<
 export const api = {
   getState: () => call<EventState>('getState'),
   loadSample: (timezone: string) => call<EventState>('loadSample', { timezone }),
-  setStatus: (eventId: string, itemId: string, status: ItemStatus, expectedVersion: number) =>
-    call<EventState>('setStatus', { eventId, itemId, status, expectedVersion }),
+  setStatus: (eventId: string, itemId: string, status: ItemStatus, expectedVersion: number, alsoDoneItemId?: string) =>
+    call<EventState>('setStatus', {
+      eventId,
+      itemId,
+      status,
+      expectedVersion,
+      ...(alsoDoneItemId ? { alsoDoneItemId } : {}),
+    }),
   previewDelay: (eventId: string, itemId: string, delayMin: number) =>
     call<ReplanResult>('previewDelay', { eventId, itemId, delayMin }),
   applyDelay: (eventId: string, itemId: string, delayMin: number, expectedVersion: number) =>

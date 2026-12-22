@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { Conflict } from '../../../src/engine';
+import type { Conflict, ItemChange, ReplanResult } from '../../../src/engine';
 import type { StoredEvent, StoredItem } from '../../../src/shared/api';
 import { clock, day, endMs, localHour, localMinute, minutesText, range, toMs } from './time';
 
@@ -13,6 +13,10 @@ interface Props {
   now: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** When set, show where items would move as dashed outlines. Nothing is saved. */
+  preview?: ReplanResult | null;
+  /** Briefly true after Apply/Undo so items slide to their new positions. */
+  animate?: boolean;
 }
 
 interface Placed {
@@ -68,11 +72,13 @@ function describe(item: StoredItem, timezone: string, conflict?: Conflict): stri
   return parts.join(', ');
 }
 
-export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props) {
+export function Timeline({ event, conflicts, now, selectedId, onSelect, preview, animate }: Props) {
   const tz = event.timezone;
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanes = useMemo(() => buildLanes(event.items), [event.items]);
-  const conflictById = useMemo(() => new Map(conflicts.map((c) => [c.itemId, c])), [conflicts]);
+  const shownConflicts = preview ? [...conflicts.filter((c) => !preview.conflicts.some((p) => p.itemId === c.itemId)), ...preview.conflicts] : conflicts;
+  const conflictById = new Map(shownConflicts.map((c) => [c.itemId, c]));
+  const changeById = new Map<string, ItemChange>((preview?.changes ?? []).map((c) => [c.itemId, c]));
 
   const { from, to } = useMemo(() => {
     let lo = Infinity;
@@ -81,8 +87,9 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props)
       lo = Math.min(lo, toMs(it.plannedStart), toMs(it.originalStart));
       hi = Math.max(hi, endMs(it.plannedStart, it.durationMin), endMs(it.originalStart, it.originalDurationMin));
     }
+    for (const s of preview?.schedule ?? []) hi = Math.max(hi, toMs(s.end));
     return { from: lo - 30 * MIN, to: hi + 30 * MIN };
-  }, [event.items]);
+  }, [event.items, preview]);
 
   const x = (ms: number) => ((ms - from) / MIN) * PX_PER_MIN;
   const width = x(to);
@@ -115,7 +122,7 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props)
   }, [event.id]);
 
   return (
-    <section className="timeline" aria-label="Run of show by location">
+    <section className={`timeline${animate ? ' timeline-animate' : ''}`} aria-label="Run of show by location">
       <div className="timeline-labels" aria-hidden="true">
         <div className="axis-spacer" />
         {lanes.map((lane) => (
@@ -147,8 +154,31 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props)
               {ticks.map((t) => (
                 <div key={t.ms} className="gridline" style={{ left: x(t.ms) }} aria-hidden="true" />
               ))}
+              {/* Preview outlines sit behind the real items, at the new times. */}
+              {lane.items.map(({ item, row }) => {
+                const ch = changeById.get(item.id);
+                if (!ch) return null;
+                const ns = toMs(ch.newStart);
+                const ne = toMs(ch.newEnd);
+                return (
+                  <div
+                    key={`ghost-${item.id}`}
+                    className="ghost"
+                    aria-hidden="true"
+                    style={{
+                      left: x(ns) + 2,
+                      width: Math.max(28, ((ne - ns) / MIN) * PX_PER_MIN - 4),
+                      top: row * ROW_H + 6,
+                      height: ROW_H - 12,
+                    }}
+                  >
+                    <span className="ghost-label">New {range(ns, ne, tz)}</span>
+                  </div>
+                );
+              })}
               {lane.items.map(({ item, start, end, row }) => {
                 const conflict = conflictById.get(item.id);
+                const change = changeById.get(item.id);
                 const shift = Math.round((start - toMs(item.originalStart)) / MIN);
                 const shortened = item.originalDurationMin - item.durationMin;
                 const classes = [
@@ -156,6 +186,7 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props)
                   `item-${item.status}`,
                   item.fixedStart ? 'item-fixed' : '',
                   conflict ? 'item-conflict' : '',
+                  change ? 'item-previewing' : '',
                   selectedId === item.id ? 'item-selected' : '',
                 ].join(' ');
                 return (
@@ -180,8 +211,17 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect }: Props)
                       {item.status === 'done' && <span className="lozenge lozenge-done">Done</span>}
                       {item.fixedStart && <span className="lozenge lozenge-fixed">Fixed</span>}
                       {conflict && <span className="lozenge lozenge-warning">{conflict.missedMin} min late</span>}
-                      {!conflict && shift > 0 && <span className="lozenge lozenge-moved">+{minutesText(shift)}</span>}
-                      {shortened > 0 && <span className="lozenge lozenge-moved">−{shortened} min</span>}
+                      {change ? (
+                        <span className="lozenge lozenge-preview">
+                          {change.shiftMin > 0 ? `Moves +${minutesText(change.shiftMin)}` : 'Ends later'}
+                          {change.absorbedMin > 0 ? `, −${change.absorbedMin} min` : ''}
+                        </span>
+                      ) : (
+                        <>
+                          {!conflict && shift > 0 && <span className="lozenge lozenge-moved">+{minutesText(shift)}</span>}
+                          {shortened > 0 && <span className="lozenge lozenge-moved">−{shortened} min</span>}
+                        </>
+                      )}
                       <span className="item-time">{range(start, end, tz)}</span>
                     </span>
                   </button>

@@ -9,6 +9,7 @@ import type { Kv } from '../src/backend/kv';
 import * as store from '../src/backend/store';
 import * as v from '../src/backend/validate';
 import type { StoredEvent } from '../src/shared/api';
+import { notifyMessages, replan, shortenedItems } from '../src/engine';
 
 function memoryKv() {
   const data = new Map<string, unknown>();
@@ -176,5 +177,87 @@ describe('resolver input validation', () => {
       delayMin: 20,
       expectedVersion: 3,
     });
+  });
+});
+
+describe('full late path on the sample event', () => {
+  it('+20 on the live item: preview, apply, refresh, undo', async () => {
+    const kv = memoryKv();
+    const loaded = await store.loadSample(kv, TZ, NOW);
+    const before = loaded.event!;
+    const live = before.items.find((i) => i.status === 'live')!;
+
+    // Preview (server and the same pure engine the UI runs locally) saves nothing.
+    const preview = await store.previewDelay(kv, { eventId: before.id, itemId: live.id, delayMin: 20 });
+    const local = replan(before, live.id, 20);
+    expect(local).toEqual(preview);
+    expect((await store.getState(kv)).event!.version).toBe(1);
+
+    // Apply saves exactly what was previewed.
+    const { state, result } = await store.applyDelay(
+      kv,
+      { eventId: before.id, itemId: live.id, delayMin: 20, expectedVersion: 1 },
+      LATER,
+    );
+    expect(result).toEqual(preview);
+    expect(state.behindPlanMin).toBe(20);
+
+    // Impact panel content, in order: missed fixed, people, shortened breaks.
+    expect(result.conflicts.map((c) => [c.title, c.missedMin])).toEqual([['Live stream: sponsor Q&A', 10]]);
+    const messages = notifyMessages(before, result);
+    expect(messages.map((m) => m.ownerName).sort()).toEqual(['Ananya', 'Neha', 'Vikram']);
+    const ananya = messages.find((m) => m.ownerName === 'Ananya')!.text;
+    expect(ananya).toMatch(/^Hi Ananya, Campus Hack 24 is running late\. Tea break \(Main Hall\) is now \d\d:\d\d–\d\d:\d\d, was \d\d:\d\d–\d\d:\d\d\.$/);
+    const neha = messages.find((m) => m.ownerName === 'Neha')!.text;
+    expect(neha).toContain('stays fixed at');
+    expect(neha).toContain('10 min late');
+    expect(shortenedItems(before, result)).toEqual([
+      { itemId: 'tea', title: 'Tea break', location: 'Main Hall', oldDurationMin: 30, newDurationMin: 20 },
+    ]);
+
+    // "Refresh": a new read returns the saved state.
+    const refreshed = await store.getState(kv);
+    expect(refreshed.event).toEqual(state.event);
+    expect(refreshed.undo).not.toBeNull();
+    expect(refreshed.conflicts.map((c) => c.itemId)).toEqual(['stream']);
+
+    // Undo restores the state before Apply.
+    const undone = await store.undo(kv, { eventId: before.id, expectedVersion: 2 }, LATER);
+    expect(undone.event!.items).toEqual(before.items);
+    expect(undone.behindPlanMin).toBe(0);
+    expect(undone.conflicts).toEqual([]);
+    expect((await store.getState(kv)).event!.items).toEqual(before.items);
+  });
+});
+
+describe('marking an item live when another is live in the same room', () => {
+  it('can mark the earlier one done in the same save', async () => {
+    const kv = memoryKv();
+    const ev = (await store.loadSample(kv, TZ, NOW)).event!;
+    const s = await store.setStatus(
+      kv,
+      { eventId: ev.id, itemId: 'tea', status: 'live', expectedVersion: 1, alsoDoneItemId: 'workshop' },
+      LATER,
+    );
+    const status = (id: string) => s.event!.items.find((i) => i.id === id)!.status;
+    expect([status('tea'), status('workshop')]).toEqual(['live', 'done']);
+    expect(s.event!.version).toBe(2);
+  });
+
+  it('rejects marking done an item that is not live in the same room', async () => {
+    const kv = memoryKv();
+    const ev = (await store.loadSample(kv, TZ, NOW)).event!;
+    const bad = (alsoDoneItemId: string) =>
+      code(store.setStatus(kv, { eventId: ev.id, itemId: 'tea', status: 'live', expectedVersion: 1, alsoDoneItemId }, LATER));
+    expect(await bad('sprint1')).toBe('INVALID_INPUT'); // other room, not live
+    expect(await bad('checkin')).toBe('INVALID_INPUT'); // done already
+    expect(await bad('tea')).toBe('INVALID_INPUT'); // itself
+    expect((await store.getState(kv)).event!.version).toBe(1);
+  });
+
+  it('only accepts alsoDoneItemId when marking live', () => {
+    expect(() =>
+      v.parseSetStatus({ eventId: 'e', itemId: 'i', status: 'done', expectedVersion: 1, alsoDoneItemId: 'x' }),
+    ).toThrow(AppError);
   });
 });

@@ -10,9 +10,24 @@ event teams. It opens as a Jira global page.
   differently. Items that moved show how far (`+20 min`), and items that were
   shortened show by how much (`−10 min`).
 - **Item details.** Select an item to see its current and planned times,
-  owner, location and dependencies, and mark it **live** or **done**.
-- **Minutes behind plan.** The largest amount any item now ends later than
-  originally planned.
+  owner, location and dependencies, and mark it **live** or **done**. If
+  another item is still live in the same location, you're asked whether to
+  mark that one done in the same save.
+- **Running late.** Pick +5, +10, +20 or a custom number of minutes. A
+  preview shows dashed outlines at the new times on the timeline and an
+  impact panel; nothing is saved until **Apply**. The server recomputes the
+  result from the stored event before saving. After Apply, items slide to
+  their new places (no motion with `prefers-reduced-motion`).
+- **Impact panel**, in this order: fixed times that will be missed and by how
+  many minutes, people to tell (one short copyable message each, with old
+  time, new time and location; if copying is blocked the text is shown
+  selected), then breaks that were shortened.
+- **Undo last change** restores the event exactly as it was before the last
+  Apply, as long as nothing else was saved since.
+- **"X min behind plan"** at the top: the largest amount any item now ends
+  later than originally planned.
+- **Errors.** Loading, save failures and "someone else changed this event"
+  conflicts each show a message with a way to recover (Try again / Reload).
 - **Missed fixed items.** A warning lists fixed items that can no longer start
   on time, with the reason. Later times assume they start on time.
 - **Sample event.** "Load sample event" creates a 24-hour college hackathon
@@ -41,10 +56,11 @@ the people to notify. Rules:
 Events are stored with Forge KVS (`storage:app` scope). Each item keeps its
 original start and duration next to its current ones. Every save increases
 the event's `version`; a save based on an older version is rejected with a
-"reload" message. Saves are serialised with a short-lived lock key. The
-backend already stores an undo snapshot on each delay it applies, and can
-restore it if nothing else changed since, but there are no buttons for
-applying a delay or undoing yet. The resolver validates every request.
+"reload" message. Saves are serialised with a short-lived lock key. A
+snapshot is stored before each Apply for Undo. The resolver validates every
+request.
+
+Not built yet: Jira issue comments.
 
 ## Develop
 

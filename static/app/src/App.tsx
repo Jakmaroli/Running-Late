@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
-import type { ItemStatus } from '../../../src/engine';
+import { replan, ReplanError } from '../../../src/engine';
+import type { ItemStatus, ReplanResult, RunEvent } from '../../../src/engine';
 import type { EventState } from '../../../src/shared/api';
 import { api, ApiError } from './api';
 import { EmptyState } from './EmptyState';
+import { ImpactPanel } from './ImpactPanel';
 import { ItemDetail } from './ItemDetail';
 import { Timeline } from './Timeline';
 import { clock, day, endMs, minutesText, toMs, viewerTimezone } from './time';
@@ -11,14 +13,21 @@ import { clock, day, endMs, minutesText, toMs, viewerTimezone } from './time';
 type Load = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'ready'; state: EventState };
 
 interface Notice {
-  tone: 'error' | 'warning';
+  tone: 'error' | 'warning' | 'success';
   message: string;
   /** Offer a reload when the stored event has moved on under us. */
   reload: boolean;
 }
 
+interface Preview {
+  itemId: string;
+  delayMin: number;
+  result: ReplanResult;
+}
+
 const SAMPLE_ID = 'sample-hackathon';
 const RELOAD_CODES = new Set(['VERSION_CONFLICT', 'NOT_FOUND']);
+const ANIMATION_MS = 500;
 
 function useNow(intervalMs = 30_000): number {
   const [now, setNow] = useState(() => Date.now());
@@ -38,13 +47,34 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [impact, setImpact] = useState<{ event: RunEvent; result: ReplanResult } | null>(null);
+  const [animate, setAnimate] = useState(false);
+  const animTimer = useRef<number | undefined>(undefined);
   const now = useNow();
+
+  /** Show a new saved state. `slide` animates items that moved (Apply/Undo). */
+  const showState = (state: EventState, slide = false) => {
+    if (slide) {
+      window.clearTimeout(animTimer.current);
+      setAnimate(true);
+      animTimer.current = window.setTimeout(() => setAnimate(false), ANIMATION_MS + 100);
+    }
+    setLoad({ kind: 'ready', state });
+    setPreview(null);
+    setPreviewError(null);
+  };
 
   const refresh = useCallback(async () => {
     setNotice(null);
     try {
       const state = await api.getState();
       setLoad({ kind: 'ready', state });
+      setPreview(null);
+      setImpact(null);
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Could not load the event.';
       // Keep showing the event if we already had one; the notice explains the failed refresh.
@@ -63,13 +93,18 @@ export default function App() {
         if (tz) setTimezone(tz);
       })
       .catch(() => undefined);
+    return () => window.clearTimeout(animTimer.current);
   }, [refresh]);
 
-  const showError = (err: unknown) => {
+  const showError = (err: unknown, what: string) => {
     if (err instanceof ApiError) {
-      setNotice({ tone: err.code === 'BUSY' ? 'warning' : 'error', message: err.message, reload: RELOAD_CODES.has(err.code) });
+      setNotice({
+        tone: err.code === 'BUSY' ? 'warning' : 'error',
+        message: RELOAD_CODES.has(err.code) || err.code === 'BUSY' ? err.message : `${what} failed. ${err.message}`,
+        reload: RELOAD_CODES.has(err.code),
+      });
     } else {
-      setNotice({ tone: 'error', message: 'Something went wrong. Try again.', reload: false });
+      setNotice({ tone: 'error', message: `${what} failed. Try again.`, reload: false });
     }
   };
 
@@ -78,12 +113,13 @@ export default function App() {
     setNotice(null);
     try {
       const state = await api.loadSample(timezone);
-      setLoad({ kind: 'ready', state });
+      showState(state);
+      setImpact(null);
       setSelectedId(null);
       setConfirmReset(false);
       setAnnouncement('Sample event loaded.');
     } catch (err) {
-      showError(err);
+      showError(err, 'Loading the sample');
     } finally {
       setLoadingSample(false);
     }
@@ -96,7 +132,14 @@ export default function App() {
       <main className="page">
         <div className="banner banner-error" role="alert">
           <p>{load.message}</p>
-          <button type="button" className="btn btn-default" onClick={() => { setLoad({ kind: 'loading' }); void refresh(); }}>
+          <button
+            type="button"
+            className="btn btn-default"
+            onClick={() => {
+              setLoad({ kind: 'loading' });
+              void refresh();
+            }}
+          >
             Try again
           </button>
         </div>
@@ -104,7 +147,7 @@ export default function App() {
     );
   }
 
-  const { event, conflicts, behindPlanMin } = load.state;
+  const { event, conflicts, behindPlanMin, undo: undoInfo } = load.state;
 
   if (!event) {
     return (
@@ -120,19 +163,68 @@ export default function App() {
   const ends = event.items.map((i) => endMs(i.plannedStart, i.durationMin));
   const firstDay = day(Math.min(...starts), event.timezone);
   const lastDay = day(Math.max(...ends), event.timezone);
+  const busy = applying || undoing || saving !== null;
 
-  const setStatus = async (status: ItemStatus) => {
+  const setStatus = async (status: ItemStatus, alsoDoneItemId?: string) => {
     if (!selected) return;
     setSaving(status);
     setNotice(null);
     try {
-      const state = await api.setStatus(event.id, selected.id, status, event.version);
-      setLoad({ kind: 'ready', state });
-      setAnnouncement(`${selected.title} marked ${status}.`);
+      const state = await api.setStatus(event.id, selected.id, status, event.version, alsoDoneItemId);
+      showState(state);
+      const other = alsoDoneItemId ? event.items.find((i) => i.id === alsoDoneItemId)?.title : null;
+      setAnnouncement(`${selected.title} marked ${status}.${other ? ` ${other} marked done.` : ''}`);
     } catch (err) {
-      showError(err);
+      showError(err, 'Saving the status');
     } finally {
       setSaving(null);
+    }
+  };
+
+  // Preview runs the engine locally on the saved event: instant, and nothing is saved.
+  const startPreview = (delayMin: number) => {
+    if (!selected) return;
+    setImpact(null);
+    try {
+      const result = replan(event, selected.id, delayMin);
+      setPreview({ itemId: selected.id, delayMin, result });
+      setPreviewError(null);
+    } catch (err) {
+      setPreview(null);
+      setPreviewError(err instanceof ReplanError ? err.message : 'Could not work out the new times.');
+    }
+  };
+
+  const apply = async () => {
+    if (!preview) return;
+    setApplying(true);
+    setNotice(null);
+    try {
+      // The server recomputes from the stored event at this version, so the saved
+      // result matches the preview unless someone else saved first (then it is rejected).
+      const { state, result } = await api.applyDelay(event.id, preview.itemId, preview.delayMin, event.version);
+      setImpact({ event, result });
+      showState(state, true);
+      setAnnouncement(`Applied +${preview.delayMin} min. ${result.changes.length} items changed.`);
+    } catch (err) {
+      showError(err, 'Saving the new times');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const undo = async () => {
+    setUndoing(true);
+    setNotice(null);
+    try {
+      const state = await api.undo(event.id, event.version);
+      showState(state, true);
+      setImpact(null);
+      setNotice({ tone: 'success', message: `Undid ${undoInfo?.label ?? 'the last change'}.`, reload: false });
+    } catch (err) {
+      showError(err, 'Undo');
+    } finally {
+      setUndoing(false);
     }
   };
 
@@ -149,17 +241,32 @@ export default function App() {
           </p>
         </div>
         <div className="event-summary">
-          <div className={`behind ${behindPlanMin > 0 ? 'behind-late' : ''}`}>
-            <span className="behind-label">Behind plan</span>
-            <span className="behind-value">{behindPlanMin > 0 ? minutesText(behindPlanMin) : 'On plan'}</span>
+          <div className={`behind ${behindPlanMin > 0 ? 'behind-late' : ''}`} role="status">
+            <span className="behind-value">
+              {behindPlanMin > 0 ? `${minutesText(behindPlanMin)} behind plan` : 'On plan'}
+            </span>
           </div>
+          {undoInfo && (
+            <button
+              type="button"
+              className="btn btn-default"
+              onClick={undo}
+              disabled={busy}
+              aria-busy={undoing}
+              title={`Undo ${undoInfo.label}`}
+            >
+              {undoing ? 'Undoing…' : 'Undo last change'}
+            </button>
+          )}
           {event.id === SAMPLE_ID && !confirmReset && (
-            <button type="button" className="btn btn-subtle" onClick={() => setConfirmReset(true)}>
+            <button type="button" className="btn btn-subtle" onClick={() => setConfirmReset(true)} disabled={busy}>
               Reset sample
             </button>
           )}
         </div>
       </header>
+
+      {undoInfo && <p className="subtle undo-hint">Last change: {undoInfo.label}</p>}
 
       {confirmReset && (
         <div className="banner banner-warning" role="alertdialog" aria-labelledby="reset-q">
@@ -177,7 +284,7 @@ export default function App() {
 
       {notice && <NoticeBanner notice={notice} onReload={refresh} onDismiss={() => setNotice(null)} />}
 
-      {conflicts.length > 0 && (
+      {conflicts.length > 0 && !preview && (
         <div className="banner banner-warning" role="status">
           <div>
             <p className="banner-title">
@@ -201,21 +308,51 @@ export default function App() {
         conflicts={conflicts}
         now={now}
         selectedId={selectedId}
-        onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
+        preview={preview?.result ?? null}
+        animate={animate}
+        onSelect={(id) => {
+          if (preview && id !== preview.itemId) setPreview(null);
+          setPreviewError(null);
+          setSelectedId((cur) => (cur === id ? null : id));
+        }}
       />
 
-      {selected ? (
-        <ItemDetail
-          event={event}
-          item={selected}
-          conflict={conflicts.find((c) => c.itemId === selected.id)}
-          saving={saving}
-          onSetStatus={setStatus}
-          onClose={() => setSelectedId(null)}
-        />
-      ) : (
-        <p className="hint subtle">Select an item to see its details or mark it live or done.</p>
-      )}
+      <div className="panels">
+        {selected ? (
+          <ItemDetail
+            key={selected.id}
+            event={event}
+            item={selected}
+            conflict={conflicts.find((c) => c.itemId === selected.id)}
+            saving={saving}
+            previewDelay={preview?.itemId === selected.id ? preview.delayMin : null}
+            previewError={previewError}
+            onSetStatus={setStatus}
+            onPreview={startPreview}
+            onClose={() => {
+              setSelectedId(null);
+              setPreview(null);
+              setPreviewError(null);
+            }}
+          />
+        ) : (
+          <p className="hint subtle">Select an item to mark it live or done, or to say it is running late.</p>
+        )}
+
+        {preview && (
+          <ImpactPanel
+            event={event}
+            result={preview.result}
+            mode="preview"
+            applying={applying}
+            onApply={apply}
+            onCancel={() => setPreview(null)}
+          />
+        )}
+        {!preview && impact && (
+          <ImpactPanel event={impact.event} result={impact.result} mode="applied" onDismiss={() => setImpact(null)} />
+        )}
+      </div>
 
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -226,7 +363,7 @@ export default function App() {
 
 function NoticeBanner({ notice, onReload, onDismiss }: { notice: Notice; onReload: () => void; onDismiss: () => void }) {
   return (
-    <div className={`banner banner-${notice.tone}`} role="alert">
+    <div className={`banner banner-${notice.tone}`} role={notice.tone === 'success' ? 'status' : 'alert'}>
       <p>{notice.message}</p>
       <div className="banner-actions">
         {notice.reload && (

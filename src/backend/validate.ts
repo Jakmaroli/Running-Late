@@ -52,11 +52,17 @@ export function parseSetStatus(payload: unknown) {
   if (typeof status !== 'string' || !STATUSES.includes(status as ItemStatus)) {
     bad(`status must be one of ${STATUSES.join(', ')}`);
   }
+  let alsoDoneItemId: string | undefined;
+  if (o.alsoDoneItemId !== undefined) {
+    if (status !== 'live') bad('alsoDoneItemId is only allowed when marking an item live');
+    alsoDoneItemId = id(o, 'alsoDoneItemId');
+  }
   return {
     eventId: id(o, 'eventId'),
     itemId: id(o, 'itemId'),
     status: status as ItemStatus,
     expectedVersion: version(o),
+    alsoDoneItemId,
   };
 }
 
