@@ -1,6 +1,6 @@
 // Types shared by the resolver and the Custom UI. Types only: no runtime code.
 
-import type { Conflict, EventItem, ReplanResult, RunEvent } from '../engine';
+import type { Conflict, EventItem, ReplanResult, RescueOption, RunEvent } from '../engine';
 import type { FieldError } from './eventInput';
 
 export interface StoredItem extends EventItem {
@@ -33,6 +33,12 @@ export interface CommentResults {
 export interface ApplyResponse {
   state: EventState;
   result: ReplanResult;
+  comments: CommentResults;
+}
+
+export interface RescueResponse {
+  state: EventState;
+  option: RescueOption;
   comments: CommentResults;
 }
 

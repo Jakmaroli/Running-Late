@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
-import { instantToZoned, replan, ReplanError } from '../../../src/engine';
-import type { ItemStatus, ReplanResult, RunEvent } from '../../../src/engine';
+import { findRescue, instantToZoned, replan, ReplanError } from '../../../src/engine';
+import type { ItemStatus, ReplanResult, RescueOption, RunEvent } from '../../../src/engine';
 import type { CommentResults, EventState } from '../../../src/shared/api';
 import { eventToInput } from '../../../src/shared/eventInput';
 import type { EventInput } from '../../../src/shared/eventInput';
@@ -10,6 +10,7 @@ import { EmptyState } from './EmptyState';
 import { EventForm } from './EventForm';
 import { ImpactPanel } from './ImpactPanel';
 import { ItemDetail } from './ItemDetail';
+import { RescuedBanner, RescuePanel } from './RescuePanel';
 import { StatusBoard } from './StatusBoard';
 import { Timeline } from './Timeline';
 import { clock, day, endMs, toMs, viewerTimezone } from './time';
@@ -56,6 +57,8 @@ export default function App() {
   const [applying, setApplying] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [impact, setImpact] = useState<{ event: RunEvent; result: ReplanResult; comments?: CommentResults } | null>(null);
+  const [rescuing, setRescuing] = useState<string | null>(null);
+  const [rescued, setRescued] = useState<RescueOption | null>(null);
   const [animate, setAnimate] = useState(false);
   const [screen, setScreen] = useState<'timeline' | 'create' | 'edit'>('timeline');
   const animTimer = useRef<number | undefined>(undefined);
@@ -71,6 +74,7 @@ export default function App() {
     setLoad({ kind: 'ready', state });
     setPreview(null);
     setPreviewError(null);
+    setRescued(null);
   };
 
   const refresh = useCallback(async () => {
@@ -235,7 +239,8 @@ export default function App() {
   const ends = event.items.map((i) => endMs(i.plannedStart, i.durationMin));
   const firstDay = day(Math.min(...starts), event.timezone);
   const lastDay = day(Math.max(...ends), event.timezone);
-  const busy = applying || undoing || saving !== null;
+  const busy = applying || undoing || saving !== null || rescuing !== null;
+  const rescue = conflicts.length > 0 ? findRescue(event) : null;
 
   const setStatus = async (status: ItemStatus, alsoDoneItemId?: string) => {
     if (!selected) return;
@@ -287,6 +292,26 @@ export default function App() {
       showError(err, 'Saving the new times');
     } finally {
       setApplying(false);
+    }
+  };
+
+  const applyRescue = async (option: RescueOption) => {
+    setRescuing(option.id);
+    setNotice(null);
+    try {
+      const { state, option: saved, comments } = await api.applyRescue(event.id, option.id, event.version);
+      showState(state, true);
+      setImpact(null);
+      setRescued(saved);
+      setAnnouncement(`${saved.title}. ${saved.effect}`);
+      if (comments.failed.length > 0) {
+        const f = comments.failed[0];
+        setNotice({ tone: 'warning', message: `The fix is saved. Couldn’t comment on ${f.issueKey}: ${f.message}.`, reload: false });
+      }
+    } catch (err) {
+      showError(err, 'Saving the fix');
+    } finally {
+      setRescuing(null);
     }
   };
 
@@ -375,23 +400,28 @@ export default function App() {
 
       {notice && <NoticeBanner notice={notice} onReload={refresh} onDismiss={() => setNotice(null)} />}
 
-      {conflicts.length > 0 && !preview && (
-        <div className="banner banner-warning" role="status">
-          <div>
-            <p className="banner-title">
-              {conflicts.length === 1 ? 'A fixed item can’t start on time' : `${conflicts.length} fixed items can’t start on time`}
-            </p>
-            <ul className="banner-list">
-              {conflicts.map((c) => (
-                <li key={c.itemId}>
-                  <strong>{c.title}</strong> ({clock(toMs(c.fixedStart), event.timezone)}) would start {c.missedMin} min
-                  late: {c.reason}.
-                </li>
-              ))}
-            </ul>
-            <p>Later times assume {conflicts.length === 1 ? 'it starts' : 'they start'} on time.</p>
-          </div>
-        </div>
+      {rescued && !preview && <RescuedBanner option={rescued} onDismiss={() => setRescued(null)} />}
+
+      {rescue && !preview && (
+        <RescuePanel
+          rescue={rescue}
+          event={event}
+          timezone={event.timezone}
+          applyingId={rescuing}
+          busy={busy}
+          focus={impact !== null}
+          onApply={applyRescue}
+        />
+      )}
+      {conflicts.length > 1 && !preview && (
+        <p className="subtle">
+          Also at risk:{' '}
+          {conflicts
+            .filter((c) => c.itemId !== rescue?.conflict.itemId)
+            .map((c) => `${c.title} (${c.missedMin} min late)`)
+            .join(', ')}
+          .
+        </p>
       )}
 
       <Timeline
@@ -453,6 +483,7 @@ export default function App() {
             result={impact.result}
             comments={impact.comments}
             mode="applied"
+            focus={rescue === null}
             onDismiss={() => setImpact(null)}
           />
         )}

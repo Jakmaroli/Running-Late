@@ -12,6 +12,8 @@ interface Props {
   /** What happened with the Jira comments (applied mode). */
   comments?: CommentResults;
   applying?: boolean;
+  /** Move focus to the heading when shown. Off when something more urgent takes it. */
+  focus?: boolean;
   onApply?: () => void;
   onCancel?: () => void;
   onDismiss?: () => void;
@@ -21,7 +23,7 @@ interface Props {
  * What a delay does, in priority order: missed fixed times, people to tell,
  * then breaks that were shortened.
  */
-export function ImpactPanel({ event, result, mode, comments, applying, onApply, onCancel, onDismiss }: Props) {
+export function ImpactPanel({ event, result, mode, comments, applying, focus = true, onApply, onCancel, onDismiss }: Props) {
   const tz = event.timezone;
   const target = event.items.find((i) => i.id === result.targetItemId);
   const messages = notifyMessages(event, result);
@@ -32,8 +34,8 @@ export function ImpactPanel({ event, result, mode, comments, applying, onApply, 
 
   // Move focus to the panel so keyboard and screen reader users land on the result.
   useEffect(() => {
-    headingRef.current?.focus();
-  }, [mode, result]);
+    if (focus) headingRef.current?.focus();
+  }, [mode, result, focus]);
 
   return (
     <section className={`impact impact-${mode}`} aria-labelledby="impact-title">

@@ -13,3 +13,5 @@ export type { PersonMessage, Shortened } from './messages';
 export { zonedToInstant, instantToZoned, isValidDate } from './zoned';
 export { buildIssueComments } from './comments';
 export type { IssueComment } from './comments';
+export { findRescue, applyRescueOption } from './rescue';
+export type { Rescue, RescueOption, RescueKind } from './rescue';

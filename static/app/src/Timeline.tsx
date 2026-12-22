@@ -93,6 +93,26 @@ function badgesFor(item: StoredItem, shift: number, conflict?: Conflict, change?
   return out;
 }
 
+/** Whether a room is in use now, and until when. Rescue relies on free rooms, so show them. */
+function RoomState({ items, now, timezone }: { items: Placed[]; now: number; timezone: string }) {
+  const open = items.filter((p) => p.item.status !== 'done');
+  const using = open.filter((p) => p.start <= now && now < p.end);
+  if (using.length > 0) {
+    return <span className="room room-busy">In use until {clock(Math.max(...using.map((p) => p.end)), timezone)}</span>;
+  }
+  const next = open.filter((p) => p.start > now).sort((a, b) => a.start - b.start)[0];
+  return <span className="room room-free">{next ? `Free until ${clock(next.start, timezone)}` : 'Free'}</span>;
+}
+
+function Lock() {
+  return (
+    <svg className="lock" viewBox="0 0 12 14" width="10" height="12" aria-hidden="true" focusable="false">
+      <path d="M3 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="1" y="6" width="10" height="7" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function Timeline({ event, conflicts, now, selectedId, onSelect, preview, animate }: Props) {
   const tz = event.timezone;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -101,7 +121,15 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
     () => (preview ? (applyReplan(event, preview).items as StoredItem[]) : event.items),
     [event, preview],
   );
-  const lanes = useMemo(() => buildLanes(shown), [shown]);
+  // Rooms keep their place on screen while the page is open, even when an item changes room.
+  const roomOrder = useRef<{ eventId: string; rooms: string[] }>({ eventId: '', rooms: [] });
+  const lanes = useMemo(() => {
+    const built = buildLanes(shown);
+    if (roomOrder.current.eventId !== event.id) roomOrder.current = { eventId: event.id, rooms: [] };
+    const known = roomOrder.current.rooms;
+    for (const l of built) if (!known.includes(l.location)) known.push(l.location);
+    return built.sort((a, b) => known.indexOf(a.location) - known.indexOf(b.location));
+  }, [shown, event.id]);
   const shownConflicts = preview
     ? [...conflicts.filter((c) => !preview.conflicts.some((p) => p.itemId === c.itemId)), ...preview.conflicts]
     : conflicts;
@@ -157,7 +185,8 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
         <div className="axis-spacer" />
         {lanes.map((lane) => (
           <div key={lane.location} className="lane-label" style={{ height: lane.rows * ROW_H }}>
-            {lane.location}
+            <span className="lane-name">{lane.location}</span>
+            <RoomState items={lane.items} now={now} timezone={tz} />
           </div>
         ))}
       </div>
@@ -223,7 +252,7 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                   `item-${item.status}`,
                   layout.compact ? 'item-compact' : '',
                   item.fixedStart ? 'item-fixed' : '',
-                  !item.fixedStart && item.status === 'upcoming' && item.minDurationMin < item.originalDurationMin ? 'item-flex' : '',
+                  !item.fixedStart && item.status === 'upcoming' && item.minDurationMin < item.durationMin ? 'item-flex' : '',
                   conflict ? 'item-conflict' : '',
                   change ? 'item-previewing' : '',
                   selectedId === item.id ? 'item-selected' : '',
@@ -244,7 +273,10 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                     {item.status === 'live' && containsNow && (
                       <span className="item-progress" style={{ width: `${((now - start) / (end - start)) * 100}%` }} aria-hidden="true" />
                     )}
-                    <span className="item-title">{item.title}</span>
+                    <span className="item-title">
+                      {item.fixedStart && !layout.compact && <Lock />}
+                      {item.title}
+                    </span>
                     {layout.time !== 'none' && (
                       <span className="item-time">{layout.time === 'range' ? range(start, end, tz) : clock(start, tz)}</span>
                     )}

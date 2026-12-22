@@ -1298,7 +1298,219 @@ p {
   padding-bottom: 9px;
 }
 
-/* Keep badges clear of the progress bar on the live card. */
-.item-live {
-  padding-bottom: 8px;
+/* ---------- Rescue ---------- */
+
+.rescue {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  border-radius: 10px;
+  background: var(--ds-background-warning, #fff7d6);
+}
+
+.rescue-title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.rescue-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rescue-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--ds-surface-raised, #ffffff);
+  box-shadow: var(--ds-shadow-raised, 0 1px 1px #091e4240);
+}
+
+.rescue-option .btn {
+  margin-top: auto;
+}
+
+.rescue-best {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ds-text-success, #216e4e);
+}
+
+.rescue-name {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.rescue-cost {
+  margin-bottom: 8px;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.rescue-title:focus {
+  outline: none;
+}
+
+.sketch {
+  width: 100%;
+  max-width: 380px;
+  margin-bottom: 6px;
+}
+
+.sk-lane {
+  fill: var(--ds-background-neutral, #091e420f);
+}
+
+.sk-room {
+  font-size: 12px;
+  fill: var(--ds-text-subtle, #44546f);
+}
+
+.sk-fixed {
+  fill: var(--ds-background-discovery-bold, #6e5dc6);
+}
+
+.sk-moved {
+  fill: var(--ds-background-brand-bold, #0c66e4);
+}
+
+.sk-old {
+  fill: none;
+  stroke: var(--ds-border-warning, #e56910);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+/* ---------- Card colours: what an item is, at a glance ---------- */
+
+.page {
+  min-height: 100vh;
+  background: var(--ds-surface-sunken, #f4f6fa);
+}
+
+.timeline,
+.detail,
+.impact {
+  background: var(--ds-surface, #ffffff);
+}
+
+.item {
+  background: var(--ds-background-accent-blue-subtlest, #eaf1fd);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.item:hover {
+  background: var(--ds-background-accent-blue-subtlest-hovered, #d6e5fc);
+}
+
+.item-time {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.item-done {
+  background: var(--ds-background-neutral, #091e420f);
+}
+
+.item-flex {
+  border: none;
+  border-left: 5px solid var(--ds-border-accent-teal, #2898bd);
+  background: var(--ds-background-accent-teal-subtlest, #e3f6fb);
+}
+
+.item-fixed {
+  border: none;
+  border-left: 5px solid var(--ds-border-discovery, #8270db);
+  background: var(--ds-background-discovery, #f0ecff);
+}
+
+.item-live,
+.item-live:hover {
+  padding-bottom: 10px;
+  color: var(--ds-text-inverse, #ffffff);
+  background: var(--ds-background-information-bold, #0c66e4);
+  border-color: transparent;
+}
+
+.item-live .lozenge-live {
+  color: var(--ds-text-information, #0055cc);
+  background: var(--ds-surface, #ffffff);
+}
+
+.item-live .now-tick {
+  background: var(--ds-surface, #ffffff);
+}
+
+.item-progress {
+  background: var(--ds-surface, #ffffff);
+  opacity: 0.75;
+}
+
+.item-conflict,
+.item-conflict:hover {
+  border: 2px solid var(--ds-border-warning, #e56910);
+  border-left-width: 5px;
+  background: var(--ds-background-accent-orange-subtlest, #fff3eb);
+}
+
+.item-previewing,
+.item-previewing:hover {
+  color: var(--ds-text, #172b4d);
+  border: 2px dashed var(--ds-border-brand, #0c66e4);
+  background:
+    linear-gradient(var(--ds-background-selected, #e9f2ff), var(--ds-background-selected, #e9f2ff)),
+    var(--ds-surface, #ffffff);
+}
+
+.item-previewing .item-progress {
+  background: var(--ds-background-information-bold, #0c66e4);
+}
+
+.lock {
+  margin-right: 4px;
+  vertical-align: -1px;
+  color: var(--ds-icon-discovery, #8270db);
+}
+
+.lane-label {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+
+.room {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-busy {
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.room-free {
+  color: var(--ds-text-success, #216e4e);
+}
+
+.key-live {
+  background: var(--ds-background-information-bold, #0c66e4);
+}
+
+@media (min-width: 641px) {
+  .timeline-labels {
+    flex-basis: 148px;
+  }
 }

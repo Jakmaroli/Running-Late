@@ -8,13 +8,16 @@
 
 import {
   applyReplan,
+  applyRescueOption,
   buildSampleEvent,
   currentConflicts,
+  findRescue,
   ItemStatus,
   minutesBehindPlan,
   replan,
   ReplanError,
   ReplanResult,
+  RescueOption,
 } from '../engine';
 import type { ApplyResponse, EventState, StoredEvent } from '../shared/api';
 import { EventInput, inputToStored, validateEventInput } from '../shared/eventInput';
@@ -191,6 +194,34 @@ export async function applyDelay(
       [undoKey(next.id), snap],
     ]);
     return { state: await stateOf(kv, next), result };
+  });
+}
+
+/**
+ * Apply one way of saving a fixed item. The options are worked out again here from the
+ * stored event, so only a fix that still holds can be saved. Undo restores the plan before it.
+ */
+export async function applyRescue(
+  kv: Kv,
+  input: { eventId: string; optionId: string; expectedVersion: number },
+  now: Date,
+): Promise<{ state: EventState; option: RescueOption }> {
+  return withLock(kv, input.eventId, async () => {
+    const event = await loadEvent(kv, input.eventId);
+    assertVersion(event, input.expectedVersion);
+    const option = findRescue(event)?.options.find((o) => o.id === input.optionId);
+    if (!option) throw new AppError('NOT_FOUND', 'That fix no longer works for this plan. Reload the page.');
+    const next: StoredEvent = {
+      ...(applyRescueOption(event, option) as StoredEvent),
+      version: event.version + 1,
+      updatedAt: now.toISOString(),
+    };
+    const snap: UndoSnapshot = { event, forVersion: next.version, label: option.title };
+    await kv.write([
+      [eventKey(next.id), next],
+      [undoKey(next.id), snap],
+    ]);
+    return { state: await stateOf(kv, next), option };
   });
 }
 

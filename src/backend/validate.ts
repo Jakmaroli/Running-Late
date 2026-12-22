@@ -80,6 +80,16 @@ export function parseApply(payload: unknown) {
   return { ...parsePreview(payload), expectedVersion: version(asObject(payload)) };
 }
 
+export function parseRescue(payload: unknown) {
+  const o = asObject(payload);
+  // Not a plain id: it includes a room name. It is only ever compared with options worked out on the server.
+  const optionId = o.optionId;
+  if (typeof optionId !== 'string' || optionId.length === 0 || optionId.length > 300) {
+    throw new AppError('INVALID_INPUT', 'Choose a fix and try again.');
+  }
+  return { eventId: id(o, 'eventId'), optionId, expectedVersion: version(o) };
+}
+
 export function parseUndo(payload: unknown) {
   const o = asObject(payload);
   return { eventId: id(o, 'eventId'), expectedVersion: version(o) };

@@ -3,7 +3,7 @@
 
 import { invoke } from '@forge/bridge';
 import type { ItemStatus, ReplanResult } from '../../../src/engine';
-import type { ApiResult, ApplyResponse, EventState } from '../../../src/shared/api';
+import type { ApiResult, ApplyResponse, EventState, RescueResponse } from '../../../src/shared/api';
 import type { EventInput, FieldError } from '../../../src/shared/eventInput';
 
 export class ApiError extends Error {
@@ -75,6 +75,8 @@ export const api = {
     call<ReplanResult>('previewDelay', { eventId, itemId, delayMin }),
   applyDelay: (eventId: string, itemId: string, delayMin: number, expectedVersion: number) =>
     call<ApplyResponse>('applyDelay', { eventId, itemId, delayMin, expectedVersion }, true),
+  applyRescue: (eventId: string, optionId: string, expectedVersion: number) =>
+    call<RescueResponse>('applyRescue', { eventId, optionId, expectedVersion }, true),
   createEvent: (event: EventInput, replacing: { eventId: string; version: number } | null) =>
     call<EventState>('createEvent', { event, replacing }, true),
   updateEvent: (eventId: string, expectedVersion: number, event: EventInput) =>
