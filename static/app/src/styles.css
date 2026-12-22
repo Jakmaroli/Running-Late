@@ -326,11 +326,12 @@ p {
 
 .item {
   position: absolute;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 2px;
-  padding: 4px 8px;
+  padding: 8px 6px 4px;
   overflow: hidden;
   text-align: left;
   font: inherit;
@@ -349,22 +350,58 @@ p {
   background: var(--ds-surface-raised-hovered, #f1f2f4);
 }
 
+/* Names wrap to two lines instead of being cut at one. */
 .item-title {
+  font-size: 13px;
+  line-height: 16px;
   font-weight: 600;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
-.item-meta {
+/* Under 20 minutes there is no room: one-line name; details are in the tooltip and detail panel. */
+.item-compact {
+  padding: 8px 3px 4px;
+}
+
+.item-compact .item-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.item-time {
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+/* Badges sit below the time. Only whole badges are rendered (see fitBadges). */
+.item-badges {
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ds-text-subtle, #44546f);
+}
+
+.item-badges .lozenge {
+  flex-shrink: 0;
+}
+
+.now-tick {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 6px;
+  background: var(--ds-border-danger, #e2483d);
 }
 
 .item-live {
@@ -402,20 +439,21 @@ p {
   z-index: 1;
 }
 
+/* The line is under the items (z-index 0) and starts below the axis, so it never covers text. */
 .now-line {
   position: absolute;
-  top: 0;
+  top: 44px;
   bottom: 0;
   width: 0;
   border-left: 2px solid var(--ds-border-danger, #e2483d);
-  z-index: 2;
+  z-index: 0;
   pointer-events: none;
 }
 
 .now-label {
   position: absolute;
   top: 2px;
-  left: 4px;
+  transform: translateX(-1px);
   padding: 0 4px;
   border-radius: 3px;
   font-size: 11px;
@@ -795,28 +833,33 @@ p {
 }
 
 /* Preview on the timeline: real items stay put; dashed outlines show new times. */
+/* Outline only (no fill) so it never hides item text; it sits above items but ignores clicks. */
 .ghost {
   position: absolute;
+  z-index: 2;
+  pointer-events: none;
   border: 2px dashed var(--ds-border-brand, #0c66e4);
   border-radius: 6px;
-  background: var(--ds-background-selected, #e9f2ff);
-  opacity: 0.85;
-  display: flex;
-  align-items: flex-end;
-  padding: 2px 6px;
-  overflow: hidden;
 }
 
-.ghost-label {
+/* The chip is not clipped by the outline, so even a 5-minute item shows its new time in full. */
+.ghost-chip {
+  position: absolute;
+  left: -2px;
+  bottom: -2px;
+  padding: 1px 6px;
+  border-radius: 4px;
   font-size: 11px;
-  line-height: 14px;
-  font-weight: 600;
-  color: var(--ds-text-brand, #0c66e4);
+  line-height: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  background: var(--ds-background-brand-bold, #0c66e4);
+  color: var(--ds-text-inverse, #ffffff);
+  box-shadow: var(--ds-shadow-overlay, 0 2px 4px #091e4240);
 }
 
 .item-previewing {
-  z-index: 1;
   opacity: 0.92;
 }
 

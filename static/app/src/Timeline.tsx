@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Conflict, ItemChange, ReplanResult } from '../../../src/engine';
 import type { StoredEvent, StoredItem } from '../../../src/shared/api';
+import { Badge, fitBadges, itemLayout, PX_PER_MIN, ROW_H, scrollTargetForNow } from './layout';
 import { clock, day, endMs, localHour, localMinute, minutesText, range, toMs } from './time';
 
-const PX_PER_MIN = 2;
-const ROW_H = 68;
 const MIN = 60_000;
 
 interface Props {
@@ -57,7 +56,7 @@ function buildLanes(items: StoredItem[]): Lane[] {
   });
 }
 
-function describe(item: StoredItem, timezone: string, conflict?: Conflict): string {
+function describe(item: StoredItem, timezone: string, conflict?: Conflict, change?: ItemChange): string {
   const start = toMs(item.plannedStart);
   const parts = [
     item.title,
@@ -68,15 +67,38 @@ function describe(item: StoredItem, timezone: string, conflict?: Conflict): stri
   if (item.ownerName) parts.push(`owner ${item.ownerName}`);
   const shift = Math.round((start - toMs(item.originalStart)) / MIN);
   if (shift > 0) parts.push(`${shift} min later than planned`);
+  if (change) parts.push(`would move to ${range(toMs(change.newStart), toMs(change.newEnd), timezone)}`);
   if (conflict) parts.push(`cannot start on time, ${conflict.missedMin} min late`);
   return parts.join(', ');
+}
+
+/** Badges for an item, highest priority first. */
+function badgesFor(item: StoredItem, shift: number, conflict?: Conflict, change?: ItemChange): Badge[] {
+  const out: Badge[] = [];
+  const shortened = item.originalDurationMin - item.durationMin;
+  if (conflict) out.push({ key: 'late', label: `${conflict.missedMin} min late`, kind: 'warning' });
+  if (change) {
+    const label = change.shiftMin > 0 ? `Moves +${minutesText(change.shiftMin)}` : 'Ends later';
+    out.push({ key: 'preview', label, kind: 'preview' });
+    if (change.absorbedMin > 0) out.push({ key: 'shrink', label: `−${change.absorbedMin} min`, kind: 'preview' });
+  }
+  if (item.status === 'live') out.push({ key: 'live', label: 'Live', kind: 'live' });
+  if (item.status === 'done') out.push({ key: 'done', label: 'Done', kind: 'done' });
+  if (item.fixedStart) out.push({ key: 'fixed', label: 'Fixed', kind: 'fixed' });
+  if (!change) {
+    if (!conflict && shift > 0) out.push({ key: 'moved', label: `+${minutesText(shift)}`, kind: 'moved' });
+    if (shortened > 0) out.push({ key: 'short', label: `−${shortened} min`, kind: 'moved' });
+  }
+  return out;
 }
 
 export function Timeline({ event, conflicts, now, selectedId, onSelect, preview, animate }: Props) {
   const tz = event.timezone;
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanes = useMemo(() => buildLanes(event.items), [event.items]);
-  const shownConflicts = preview ? [...conflicts.filter((c) => !preview.conflicts.some((p) => p.itemId === c.itemId)), ...preview.conflicts] : conflicts;
+  const shownConflicts = preview
+    ? [...conflicts.filter((c) => !preview.conflicts.some((p) => p.itemId === c.itemId)), ...preview.conflicts]
+    : conflicts;
   const conflictById = new Map(shownConflicts.map((c) => [c.itemId, c]));
   const changeById = new Map<string, ItemChange>((preview?.changes ?? []).map((c) => [c.itemId, c]));
 
@@ -110,14 +132,14 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
 
   const nowVisible = now >= from && now <= to;
 
-  // Bring "now" into view once when the event first appears.
+  // On first show, scroll so "now" sits near the left edge (or the first item, if now is outside the event).
   const scrolledFor = useRef<string | null>(null);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || scrolledFor.current === event.id) return;
     scrolledFor.current = event.id;
-    const target = nowVisible ? x(now) : x(toMs(event.items[0]?.plannedStart ?? new Date(from).toISOString()));
-    el.scrollLeft = Math.max(0, target - el.clientWidth / 3);
+    const anchor = nowVisible ? x(now) : x(toMs(event.items[0]?.plannedStart ?? new Date(from).toISOString()));
+    el.scrollLeft = scrollTargetForNow(anchor);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
@@ -141,6 +163,12 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                 <span className="tick-time">{t.label}</span>
               </div>
             ))}
+            {/* The label lives in the axis so it never covers an item. */}
+            {nowVisible && (
+              <span className="now-label" style={{ left: x(now) }}>
+                Now {clock(now, tz)}
+              </span>
+            )}
           </div>
 
           {lanes.map((lane) => (
@@ -154,7 +182,8 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
               {ticks.map((t) => (
                 <div key={t.ms} className="gridline" style={{ left: x(t.ms) }} aria-hidden="true" />
               ))}
-              {/* Preview outlines sit behind the real items, at the new times. */}
+
+              {/* Preview outlines at the new times. The chip shows the new time even for very short items. */}
               {lane.items.map(({ item, row }) => {
                 const ch = changeById.get(item.id);
                 if (!ch) return null;
@@ -167,74 +196,69 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                     aria-hidden="true"
                     style={{
                       left: x(ns) + 2,
-                      width: Math.max(28, ((ne - ns) / MIN) * PX_PER_MIN - 4),
+                      width: itemLayout((ne - ns) / MIN).width,
                       top: row * ROW_H + 6,
                       height: ROW_H - 12,
                     }}
                   >
-                    <span className="ghost-label">New {range(ns, ne, tz)}</span>
+                    <span className="ghost-chip">
+                      {item.title.length > 18 ? `${item.title.slice(0, 17)}… ` : `${item.title} `}→ {range(ns, ne, tz)}
+                    </span>
                   </div>
                 );
               })}
+
               {lane.items.map(({ item, start, end, row }) => {
                 const conflict = conflictById.get(item.id);
                 const change = changeById.get(item.id);
                 const shift = Math.round((start - toMs(item.originalStart)) / MIN);
-                const shortened = item.originalDurationMin - item.durationMin;
+                const layout = itemLayout((end - start) / MIN);
+                const badges = layout.compact ? [] : fitBadges(badgesFor(item, shift, conflict, change), layout.inner);
+                const left = x(start) + 2;
+                const containsNow = nowVisible && now >= start && now < end;
                 const classes = [
                   'item',
                   `item-${item.status}`,
+                  layout.compact ? 'item-compact' : '',
                   item.fixedStart ? 'item-fixed' : '',
                   conflict ? 'item-conflict' : '',
                   change ? 'item-previewing' : '',
                   selectedId === item.id ? 'item-selected' : '',
                 ].join(' ');
+                const label = describe(item, tz, conflict, change);
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={classes}
-                    style={{
-                      left: x(start) + 2,
-                      width: Math.max(28, ((end - start) / MIN) * PX_PER_MIN - 4),
-                      top: row * ROW_H + 6,
-                      height: ROW_H - 12,
-                    }}
+                    style={{ left, width: layout.width, top: row * ROW_H + 6, height: ROW_H - 12 }}
                     aria-pressed={selectedId === item.id}
-                    aria-label={describe(item, tz, conflict)}
-                    title={describe(item, tz, conflict)}
+                    aria-label={label}
+                    title={label}
                     onClick={() => onSelect(item.id)}
                   >
+                    {containsNow && <span className="now-tick" style={{ left: x(now) - left }} aria-hidden="true" />}
                     <span className="item-title">{item.title}</span>
-                    <span className="item-meta">
-                      {item.status === 'live' && <span className="lozenge lozenge-live">Live</span>}
-                      {item.status === 'done' && <span className="lozenge lozenge-done">Done</span>}
-                      {item.fixedStart && <span className="lozenge lozenge-fixed">Fixed</span>}
-                      {conflict && <span className="lozenge lozenge-warning">{conflict.missedMin} min late</span>}
-                      {change ? (
-                        <span className="lozenge lozenge-preview">
-                          {change.shiftMin > 0 ? `Moves +${minutesText(change.shiftMin)}` : 'Ends later'}
-                          {change.absorbedMin > 0 ? `, −${change.absorbedMin} min` : ''}
-                        </span>
-                      ) : (
-                        <>
-                          {!conflict && shift > 0 && <span className="lozenge lozenge-moved">+{minutesText(shift)}</span>}
-                          {shortened > 0 && <span className="lozenge lozenge-moved">−{shortened} min</span>}
-                        </>
-                      )}
-                      <span className="item-time">{range(start, end, tz)}</span>
-                    </span>
+                    {layout.time !== 'none' && (
+                      <span className="item-time">{layout.time === 'range' ? range(start, end, tz) : clock(start, tz)}</span>
+                    )}
+                    {badges.length > 0 && (
+                      <span className="item-badges">
+                        {badges.map((b) => (
+                          <span key={b.key} className={`lozenge lozenge-${b.kind}`}>
+                            {b.label}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
           ))}
 
-          {nowVisible && (
-            <div className="now-line" style={{ left: x(now) }} aria-hidden="true">
-              <span className="now-label">Now {clock(now, tz)}</span>
-            </div>
-          )}
+          {/* Behind the items, below the axis: it can never cover item text. */}
+          {nowVisible && <div className="now-line" style={{ left: x(now) }} aria-hidden="true" />}
         </div>
       </div>
     </section>
