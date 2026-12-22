@@ -68,7 +68,18 @@ export function fitBadges(badges: Badge[], inner: number): Badge[] {
   return shown;
 }
 
-/** Where to scroll so "now" sits near the left edge. */
-export function scrollTargetForNow(nowX: number): number {
-  return Math.max(0, nowX - NOW_LEFT_OFFSET);
+/** If the card running now started within this many px before "now", scroll to show its start too. */
+export const REVEAL_CARD_MAX = 480;
+
+/**
+ * Where to scroll on first show: "now" near the left edge. If the card running now started
+ * only a little earlier, scroll to its start instead (so its name and badges aren't cut off),
+ * which still keeps "now" close to the left edge.
+ */
+export function scrollTargetForNow(nowX: number, runningCardLeft?: number): number {
+  const byNow = nowX - NOW_LEFT_OFFSET;
+  if (runningCardLeft !== undefined && nowX - runningCardLeft <= REVEAL_CARD_MAX && runningCardLeft - 8 < byNow) {
+    return Math.max(0, runningCardLeft - 8);
+  }
+  return Math.max(0, byNow);
 }

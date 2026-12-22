@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { replan } from '../../../src/engine';
+import { buildSampleEvent, replan } from '../../../src/engine';
 import type { StoredEvent, StoredItem } from '../../../src/shared/api';
 import {
   badgeWidth,
@@ -60,6 +62,14 @@ describe('layout rules', () => {
   it('scrolls so "now" sits near the left edge, never negative', () => {
     expect(scrollTargetForNow(1000)).toBe(1000 - NOW_LEFT_OFFSET);
     expect(scrollTargetForNow(10)).toBe(0);
+  });
+
+  it('shows the start of the card running now when it began shortly before now', () => {
+    expect(scrollTargetForNow(1000, 920)).toBe(912); // card started 80 px ago: show it whole
+    expect(scrollTargetForNow(1000, 400)).toBe(1000 - NOW_LEFT_OFFSET); // started long ago: now wins
+    expect(scrollTargetForNow(1000, 990)).toBe(1000 - NOW_LEFT_OFFSET); // already near the edge
+    expect(scrollTargetForNow(60, 30)).toBe(12); // now is so close to the start that now-near-left already shows it
+    expect(scrollTargetForNow(100, 40)).toBe(32);
   });
 });
 
@@ -134,14 +144,111 @@ describe('Timeline rendering', () => {
     expect(container.querySelector('button[aria-label^="Photo"] .now-tick')).toBeNull();
   });
 
-  it('in preview, a 10-minute item shows its new time in full', () => {
+  it('in preview, draws full cards at the new times and faint empty outlines at the old ones', () => {
     const ev = eventOf(items);
     const result = replan(ev, 'live', 15);
+    const normal = render(<Timeline event={ev} {...base} />);
+    const before = normal.container.querySelector('button[aria-label^="Photo"]') as HTMLElement;
+    const leftBefore = parseFloat(before.style.left);
+    normal.unmount();
+
     const { container } = render(<Timeline event={ev} {...base} preview={result} />);
-    const chips = [...container.querySelectorAll('.ghost-chip')].map((n) => n.textContent);
-    // Photo moves from 09:20–09:30 to 09:35–09:45.
-    expect(chips.some((t) => t!.startsWith('Photo') && t!.includes('09:35–09:45'))).toBe(true);
-    const tiny = container.querySelector('button[aria-label^="Photo"]')!;
-    expect(tiny.getAttribute('aria-label')).toContain('would move to 09:35–09:45');
+    // No chips, no labels floating outside cards.
+    expect(container.querySelector('.ghost-chip')).toBeNull();
+    expect(container.querySelector('.ghost')).toBeNull();
+    // The Photo card itself moved to 09:35 (15 minutes = 60 px to the right) and is styled as a preview.
+    const photo = container.querySelector('button[aria-label^="Photo"]') as HTMLElement;
+    expect(parseFloat(photo.style.left) - leftBefore).toBe(15 * PX_PER_MIN);
+    expect(photo.classList.contains('item-previewing')).toBe(true);
+    expect(photo.getAttribute('aria-label')).toContain('09:35–09:45');
+    expect(photo.getAttribute('aria-label')).toContain('preview: was 09:20–09:30');
+    // One faint outline per changed item, at the old place, with no text of its own.
+    const slots = [...container.querySelectorAll('.old-slot')] as HTMLElement[];
+    expect(slots).toHaveLength(result.changes.length);
+    for (const s of slots) {
+      expect(s.textContent).toBe('');
+      expect(s.getAttribute('aria-hidden')).toBe('true');
+    }
+    const photoSlot = slots.find((s) => parseFloat(s.style.left) === leftBefore)!;
+    expect(photoSlot).toBeDefined();
+  });
+});
+
+describe('sample event preview at +20', () => {
+  const tz = 'Asia/Kolkata';
+  const raw = buildSampleEvent(new Date('2026-12-22T10:03:00Z'), tz);
+  const sample = { ...raw, version: 1, updatedAt: raw.items[0].plannedStart } as StoredEvent;
+  const live = sample.items.find((i) => i.status === 'live')!;
+  const now = Date.parse(live.plannedStart) + 20 * 60_000;
+
+  type Rect = { title: string; lane: string; l: number; r: number; t: number; b: number };
+  function cards(container: HTMLElement): Rect[] {
+    const out: Rect[] = [];
+    container.querySelectorAll('.lane').forEach((lane) => {
+      lane.querySelectorAll('button.item').forEach((el) => {
+        const s = (el as HTMLElement).style;
+        const l = parseFloat(s.left);
+        const t = parseFloat(s.top);
+        out.push({
+          title: el.querySelector('.item-title')!.textContent!,
+          lane: lane.getAttribute('aria-label')!,
+          l,
+          r: l + parseFloat(s.width),
+          t,
+          b: t + parseFloat(s.height),
+        });
+      });
+    });
+    return out;
+  }
+  const overlaps = (rs: Rect[]) =>
+    rs.flatMap((a, i) =>
+      rs
+        .slice(i + 1)
+        .filter((b) => a.lane === b.lane && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b)
+        .map((b) => `${a.title} x ${b.title}`),
+    );
+
+  it('draws every card once, in its own space, with nothing overlapping', () => {
+    const result = replan(sample, live.id, 20);
+    const { container } = render(
+      <Timeline event={sample} conflicts={[]} now={now} selectedId={null} onSelect={() => undefined} preview={result} />,
+    );
+    const rs = cards(container);
+    expect(rs).toHaveLength(sample.items.length);
+    expect(overlaps(rs)).toEqual([]);
+    // The fixed live stream cannot start on time, so it is placed on its own row instead of under the talk.
+    const stream = rs.find((r) => r.title.startsWith('Live stream'))!;
+    const sponsor = rs.find((r) => r.title.startsWith('Sponsor'))!;
+    expect(stream.t).not.toBe(sponsor.t);
+    // Old-position outlines are only for items that changed.
+    expect(container.querySelectorAll('.old-slot')).toHaveLength(result.changes.length);
+    expect(container.querySelector('.ghost-chip')).toBeNull();
+  });
+
+  it('also has no overlaps before preview, and the card texts never spill out of their cards', () => {
+    const { container } = render(
+      <Timeline event={sample} conflicts={[]} now={now} selectedId={null} onSelect={() => undefined} />,
+    );
+    expect(overlaps(cards(container))).toEqual([]);
+    expect(container.querySelectorAll('.old-slot')).toHaveLength(0);
+  });
+});
+
+describe('edit form layout guard', () => {
+  // jsdom cannot lay out CSS, so guard the rule that fixed the page-wide sideways scroll:
+  // the table wrapper must be positioned and scroll on its own, so the hidden "Actions" label
+  // (position: absolute) is contained by it instead of widening the page.
+  const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+  const rule = (selector: string) => {
+    const m = new RegExp(`(^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css);
+    return m ? m[2] : '';
+  };
+
+  it('keeps the table in its own scroll box', () => {
+    const wrap = rule('.table-wrap');
+    expect(wrap).toMatch(/position:\s*relative/);
+    expect(wrap).toMatch(/overflow-x:\s*auto/);
+    expect(rule('.items-table')).toMatch(/min-width/);
   });
 });

@@ -308,6 +308,10 @@ p {
   color: var(--ds-text, #172b4d);
 }
 
+.tick-time {
+  white-space: nowrap;
+}
+
 .lane {
   position: relative;
   border-bottom: 1px solid var(--ds-border, #091e4224);
@@ -833,36 +837,31 @@ p {
 }
 
 /* Preview on the timeline: real items stay put; dashed outlines show new times. */
-/* Outline only (no fill) so it never hides item text; it sits above items but ignores clicks. */
-.ghost {
+/* Where an item was before the delay: a faint empty outline behind the cards, with no text. */
+.old-slot {
   position: absolute;
-  z-index: 2;
+  z-index: 0;
   pointer-events: none;
-  border: 2px dashed var(--ds-border-brand, #0c66e4);
-  border-radius: 6px;
+  border: 1px dashed var(--ds-border-bold, #758195);
+  border-radius: 8px;
+  opacity: 0.85;
 }
 
-/* The chip is not clipped by the outline, so even a 5-minute item shows its new time in full. */
-.ghost-chip {
-  position: absolute;
-  left: -2px;
-  bottom: -2px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  background: var(--ds-background-brand-bold, #0c66e4);
-  color: var(--ds-text-inverse, #ffffff);
-  box-shadow: var(--ds-shadow-overlay, 0 2px 4px #091e4240);
-}
-
+/* Preview cards are the real cards at their new times, tinted and dashed so they read as "not saved yet". */
 .item-previewing {
-  opacity: 0.92;
+  opacity: 1;
+  /* Opaque (tint over the page surface), so neither the now line nor an old outline shows through the text. */
+  background:
+    linear-gradient(var(--ds-background-selected, #e9f2ff), var(--ds-background-selected, #e9f2ff)),
+    var(--ds-surface, #ffffff);
+  border: 2px dashed var(--ds-border-brand, #0c66e4);
 }
 
+.item-previewing:hover {
+  background:
+    linear-gradient(var(--ds-background-selected-hovered, #cce0ff), var(--ds-background-selected-hovered, #cce0ff)),
+    var(--ds-surface, #ffffff);
+}
 .lozenge-preview {
   background: var(--ds-background-brand-bold, #0c66e4);
   color: var(--ds-text-inverse, #ffffff);
@@ -968,6 +967,8 @@ p {
 }
 
 .table-wrap {
+  /* Positioned, so absolutely placed children (like the hidden Actions label) scroll with the table instead of widening the page. */
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--ds-border, #091e4224);
   border-radius: 8px;

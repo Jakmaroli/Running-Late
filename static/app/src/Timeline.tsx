@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { applyReplan } from '../../../src/engine';
 import type { Conflict, ItemChange, ReplanResult } from '../../../src/engine';
 import type { StoredEvent, StoredItem } from '../../../src/shared/api';
 import { Badge, fitBadges, itemLayout, PX_PER_MIN, ROW_H, scrollTargetForNow } from './layout';
@@ -67,7 +68,7 @@ function describe(item: StoredItem, timezone: string, conflict?: Conflict, chang
   if (item.ownerName) parts.push(`owner ${item.ownerName}`);
   const shift = Math.round((start - toMs(item.originalStart)) / MIN);
   if (shift > 0) parts.push(`${shift} min later than planned`);
-  if (change) parts.push(`would move to ${range(toMs(change.newStart), toMs(change.newEnd), timezone)}`);
+  if (change) parts.push(`preview: was ${range(toMs(change.oldStart), toMs(change.oldEnd), timezone)}`);
   if (conflict) parts.push(`cannot start on time, ${conflict.missedMin} min late`);
   return parts.join(', ');
 }
@@ -95,7 +96,12 @@ function badgesFor(item: StoredItem, shift: number, conflict?: Conflict, change?
 export function Timeline({ event, conflicts, now, selectedId, onSelect, preview, animate }: Props) {
   const tz = event.timezone;
   const scrollRef = useRef<HTMLDivElement>(null);
-  const lanes = useMemo(() => buildLanes(event.items), [event.items]);
+  // In preview, draw the day exactly as it will look after Apply: items at their new times.
+  const shown = useMemo<StoredItem[]>(
+    () => (preview ? (applyReplan(event, preview).items as StoredItem[]) : event.items),
+    [event, preview],
+  );
+  const lanes = useMemo(() => buildLanes(shown), [shown]);
   const shownConflicts = preview
     ? [...conflicts.filter((c) => !preview.conflicts.some((p) => p.itemId === c.itemId)), ...preview.conflicts]
     : conflicts;
@@ -105,13 +111,12 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
   const { from, to } = useMemo(() => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const it of event.items) {
+    for (const it of shown) {
       lo = Math.min(lo, toMs(it.plannedStart), toMs(it.originalStart));
       hi = Math.max(hi, endMs(it.plannedStart, it.durationMin), endMs(it.originalStart, it.originalDurationMin));
     }
-    for (const s of preview?.schedule ?? []) hi = Math.max(hi, toMs(s.end));
     return { from: lo - 30 * MIN, to: hi + 30 * MIN };
-  }, [event.items, preview]);
+  }, [shown]);
 
   const x = (ms: number) => ((ms - from) / MIN) * PX_PER_MIN;
   const width = x(to);
@@ -139,7 +144,10 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
     if (!el || scrolledFor.current === event.id) return;
     scrolledFor.current = event.id;
     const anchor = nowVisible ? x(now) : x(toMs(event.items[0]?.plannedStart ?? new Date(from).toISOString()));
-    el.scrollLeft = scrollTargetForNow(anchor);
+    // The card running now: reveal its start too, unless it began long ago.
+    const running = event.items.filter((i) => toMs(i.plannedStart) <= now && now < endMs(i.plannedStart, i.durationMin));
+    const runningLeft = nowVisible && running.length > 0 ? x(Math.min(...running.map((i) => toMs(i.plannedStart)))) : undefined;
+    el.scrollLeft = scrollTargetForNow(anchor, runningLeft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
@@ -159,8 +167,10 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
           <div className="axis">
             {ticks.map((t) => (
               <div key={t.ms} className="tick" style={{ left: x(t.ms) }}>
-                {t.dayLabel && <span className="tick-day">{t.dayLabel}</span>}
-                <span className="tick-time">{t.label}</span>
+                <span className="tick-time">
+                  {t.dayLabel && <span className="tick-day">{t.dayLabel} </span>}
+                  {t.label}
+                </span>
               </div>
             ))}
             {/* The label lives in the axis so it never covers an item. */}
@@ -183,28 +193,20 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                 <div key={t.ms} className="gridline" style={{ left: x(t.ms) }} aria-hidden="true" />
               ))}
 
-              {/* Preview outlines at the new times. The chip shows the new time even for very short items. */}
+              {/* Old positions: faint empty outlines behind the cards, no text. */}
               {lane.items.map(({ item, row }) => {
                 const ch = changeById.get(item.id);
                 if (!ch) return null;
-                const ns = toMs(ch.newStart);
-                const ne = toMs(ch.newEnd);
+                const os = toMs(ch.oldStart);
+                const oe = toMs(ch.oldEnd);
                 return (
                   <div
-                    key={`ghost-${item.id}`}
-                    className="ghost"
+                    key={`old-${item.id}`}
+                    className="old-slot"
                     aria-hidden="true"
-                    style={{
-                      left: x(ns) + 2,
-                      width: itemLayout((ne - ns) / MIN).width,
-                      top: row * ROW_H + 6,
-                      height: ROW_H - 12,
-                    }}
-                  >
-                    <span className="ghost-chip">
-                      {item.title.length > 18 ? `${item.title.slice(0, 17)}… ` : `${item.title} `}→ {range(ns, ne, tz)}
-                    </span>
-                  </div>
+                    // Taller than a card (4 px above and below) so it stays visible even when a new card covers it sideways.
+                    style={{ left: x(os) + 2, width: itemLayout((oe - os) / MIN).width, top: row * ROW_H + 2, height: ROW_H - 4 }}
+                  />
                 );
               })}
 
