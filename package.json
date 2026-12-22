@@ -19,6 +19,6 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:ui": "npm --prefix static/app run build",
-    "check": "npm run typecheck && npm test && npm --prefix static/app run typecheck"
+    "check": "npm run typecheck && npm test && npm --prefix static/app run typecheck && npm --prefix static/app test"
   }
 }
