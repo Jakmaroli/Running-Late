@@ -98,10 +98,12 @@ export default function App() {
 
   const showError = (err: unknown, what: string) => {
     if (err instanceof ApiError) {
+      // A timed-out save may or may not have been stored, so offer Reload rather than a retry.
+      const reload = RELOAD_CODES.has(err.code) || err.code === 'TIMEOUT';
       setNotice({
         tone: err.code === 'BUSY' ? 'warning' : 'error',
-        message: RELOAD_CODES.has(err.code) || err.code === 'BUSY' ? err.message : `${what} failed. ${err.message}`,
-        reload: RELOAD_CODES.has(err.code),
+        message: reload || err.code === 'BUSY' ? err.message : `${what} failed. ${err.message}`,
+        reload,
       });
     } else {
       setNotice({ tone: 'error', message: `${what} failed. Try again.`, reload: false });
@@ -381,7 +383,10 @@ function NoticeBanner({ notice, onReload, onDismiss }: { notice: Notice; onReloa
 
 function Skeleton() {
   return (
-    <main className="page" aria-busy="true" aria-label="Loading event">
+    <main className="page" aria-busy="true">
+      <p className="skeleton-label subtle" role="status">
+        Loading your event…
+      </p>
       <div className="skeleton skeleton-head" />
       <div className="skeleton-lanes">
         {[0, 1, 2].map((i) => (

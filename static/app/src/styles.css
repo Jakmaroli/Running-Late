@@ -841,3 +841,8 @@ p {
     transition: none;
   }
 }
+
+.skeleton-label {
+  font-size: 13px;
+}
+

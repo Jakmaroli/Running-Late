@@ -23,7 +23,14 @@ function handle<T>(fn: (payload: unknown) => Promise<T>) {
   };
 }
 
-resolver.define('getState', handle(() => store.getState(forgeKv)));
+// Start/end log lines to diagnose a page stuck loading. No user data is logged.
+resolver.define('getState', async (req: { payload: unknown }) => {
+  const started = Date.now();
+  console.log('getState start');
+  const res = await handle(() => store.getState(forgeKv))(req);
+  console.log(`getState end ok=${res.ok} ms=${Date.now() - started}`);
+  return res;
+});
 resolver.define('loadSample', handle((p) => store.loadSample(forgeKv, v.parseLoadSample(p).timezone, new Date())));
 resolver.define('setStatus', handle((p) => store.setStatus(forgeKv, v.parseSetStatus(p), new Date())));
 resolver.define('previewDelay', handle((p) => store.previewDelay(forgeKv, v.parsePreview(p))));

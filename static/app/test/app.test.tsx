@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@forge/kvs', () => ({ kvs: {}, ForgeKvsAPIError: class {} }));
 
+const ctl = vi.hoisted(() => ({ hang: new Set<string>() }));
 const data = new Map<string, unknown>();
 const clone = <T,>(x: T): T => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
 const kv = {
@@ -33,6 +34,8 @@ vi.mock('@forge/bridge', async () => {
   };
   return {
     invoke: async (key: string, payload: unknown) => {
+      // Simulate a resolver call that never settles.
+      if (ctl.hang.has(key)) return new Promise(() => undefined);
       try {
         return { ok: true, data: clone(await routes[key](payload ?? {})) };
       } catch (e) {
@@ -49,8 +52,14 @@ vi.mock('@forge/bridge', async () => {
 
 import App from '../src/App';
 
-beforeEach(() => data.clear());
-afterEach(cleanup);
+beforeEach(() => {
+  data.clear();
+  ctl.hang.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('App', () => {
   it('runs the full late path: load sample, +20, preview, apply, refresh, undo', async () => {
@@ -113,5 +122,38 @@ describe('App', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /^Workshop: pitching your hack.*, done/ })).toBeTruthy(),
     );
+  });
+
+  it('shows the error screen with Try again when loading never answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    ctl.hang.add('getState');
+    render(<App />);
+    expect(screen.getByText('Loading your event…')).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(await screen.findByText(/took too long to answer\. Try again\./)).toBeTruthy();
+    expect(screen.queryByText('Loading your event…')).toBeNull();
+
+    ctl.hang.clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Load sample event' })).toBeTruthy();
+  });
+
+  it('says a timed-out save may have gone through and offers Reload', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load sample event' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Workshop: pitching your hack/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+20 min' }));
+    const apply = await screen.findByRole('button', { name: 'Apply' });
+
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    ctl.hang.add('applyDelay');
+    fireEvent.click(apply);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(await screen.findByText(/Your change may have gone through\. Reload before trying again\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 });

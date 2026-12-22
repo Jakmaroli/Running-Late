@@ -13,12 +13,37 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(key: string, payload?: Record<string, unknown>): Promise<T> {
+/** How long to wait for a resolver before giving up. */
+export const CALL_TIMEOUT_MS = 15_000;
+
+const TIMED_OUT = Symbol('timeout');
+
+/**
+ * Call a resolver. `saves` marks calls that change stored data: if one times
+ * out we cannot know whether it was saved, so the message says to reload first.
+ */
+async function call<T>(key: string, payload?: Record<string, unknown>, saves = false): Promise<T> {
   let res: ApiResult<T>;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    res = (await invoke(key, payload)) as unknown as ApiResult<T>;
-  } catch {
+    const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), CALL_TIMEOUT_MS);
+    });
+    const raced = await Promise.race([invoke(key, payload) as Promise<unknown>, timeout]);
+    if (raced === TIMED_OUT) {
+      throw new ApiError(
+        'TIMEOUT',
+        saves
+          ? 'Running Late took too long to answer. Your change may have gone through. Reload before trying again.'
+          : 'Running Late took too long to answer. Try again.',
+      );
+    }
+    res = raced as ApiResult<T>;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError('NETWORK', "Couldn't reach Running Late. Check your connection, then try again.");
+  } finally {
+    clearTimeout(timer);
   }
   if (!res || typeof res !== 'object' || !('ok' in res)) {
     throw new ApiError('INTERNAL', 'Got an unexpected reply. Reload the page and try again.');
@@ -29,18 +54,22 @@ async function call<T>(key: string, payload?: Record<string, unknown>): Promise<
 
 export const api = {
   getState: () => call<EventState>('getState'),
-  loadSample: (timezone: string) => call<EventState>('loadSample', { timezone }),
+  loadSample: (timezone: string) => call<EventState>('loadSample', { timezone }, true),
   setStatus: (eventId: string, itemId: string, status: ItemStatus, expectedVersion: number, alsoDoneItemId?: string) =>
-    call<EventState>('setStatus', {
-      eventId,
-      itemId,
-      status,
-      expectedVersion,
-      ...(alsoDoneItemId ? { alsoDoneItemId } : {}),
-    }),
+    call<EventState>(
+      'setStatus',
+      {
+        eventId,
+        itemId,
+        status,
+        expectedVersion,
+        ...(alsoDoneItemId ? { alsoDoneItemId } : {}),
+      },
+      true,
+    ),
   previewDelay: (eventId: string, itemId: string, delayMin: number) =>
     call<ReplanResult>('previewDelay', { eventId, itemId, delayMin }),
   applyDelay: (eventId: string, itemId: string, delayMin: number, expectedVersion: number) =>
-    call<ApplyResponse>('applyDelay', { eventId, itemId, delayMin, expectedVersion }),
-  undo: (eventId: string, expectedVersion: number) => call<EventState>('undo', { eventId, expectedVersion }),
+    call<ApplyResponse>('applyDelay', { eventId, itemId, delayMin, expectedVersion }, true),
+  undo: (eventId: string, expectedVersion: number) => call<EventState>('undo', { eventId, expectedVersion }, true),
 };
