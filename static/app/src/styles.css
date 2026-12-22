@@ -1110,3 +1110,195 @@ p {
   padding-left: 18px;
   color: var(--ds-text, #172b4d);
 }
+
+
+/* ---------- Status board ---------- */
+
+/* A departures board for the day: always dark, in both Jira themes. */
+.board {
+  --board-bg: #101c36;
+  --board-rule: #2a3a5e;
+  --board-text: #ffffff;
+  --board-soft: #a9b8d6;
+  --board-ok: #6ee7b0;
+  --board-late: #ffc24b;
+  display: grid;
+  grid-template-columns: minmax(190px, 1.1fr) minmax(200px, 1.5fr) auto minmax(150px, 1fr) minmax(170px, 1.2fr);
+  align-items: center;
+  border-radius: 10px;
+  background: var(--board-bg);
+  color: var(--board-text);
+}
+
+.board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: stretch;
+  min-width: 0;
+  padding: 16px 20px;
+  border-left: 1px solid var(--board-rule);
+}
+
+.board-status {
+  border-left: none;
+}
+
+.board-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--board-soft);
+}
+
+.board-big {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--board-ok);
+}
+
+.board-late .board-big {
+  color: var(--board-late);
+}
+
+.board-title {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-meta {
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--board-soft);
+}
+
+.board-risk .board-meta {
+  color: var(--board-late);
+  font-weight: 600;
+}
+
+.board-btn {
+  margin-right: 20px;
+  min-height: 40px;
+  padding: 8px 16px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #101c36;
+  background: var(--board-late);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.board-btn:hover:not(:disabled) {
+  background: #ffd27a;
+}
+
+.board-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.board-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@media (max-width: 1000px) {
+  .board {
+    grid-template-columns: 1fr 1fr;
+  }
+  .board-cell {
+    border-left: none;
+    padding: 12px 16px;
+  }
+  .board-btn {
+    margin: 0 16px;
+    justify-self: start;
+  }
+  .board-status {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Timeline polish ---------- */
+
+.item {
+  border-radius: 8px;
+}
+
+/* Flexible items can shrink to soak up a delay. */
+.item-flex {
+  border-left: 5px solid var(--ds-border-accent-teal, #2898bd);
+}
+
+.item-flex.item-previewing {
+  border-left-style: solid;
+  border-left-color: var(--ds-border-accent-teal, #2898bd);
+}
+
+.item-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--ds-background-information-bold, #0c66e4);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: -4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.key-live {
+  background: var(--ds-background-information-bold, #0c66e4);
+}
+
+.key-flex {
+  background: var(--ds-border-accent-teal, #2898bd);
+}
+
+.key-fixed {
+  background: var(--ds-border-discovery, #8270db);
+}
+
+.key-risk {
+  background: var(--ds-border-warning, #e56910);
+}
+
+/* Leave room for the progress bar under the badges. */
+.item-live {
+  padding-bottom: 9px;
+}
+
+/* Keep badges clear of the progress bar on the live card. */
+.item-live {
+  padding-bottom: 8px;
+}

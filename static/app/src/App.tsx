@@ -10,8 +10,9 @@ import { EmptyState } from './EmptyState';
 import { EventForm } from './EventForm';
 import { ImpactPanel } from './ImpactPanel';
 import { ItemDetail } from './ItemDetail';
+import { StatusBoard } from './StatusBoard';
 import { Timeline } from './Timeline';
-import { clock, day, endMs, minutesText, toMs, viewerTimezone } from './time';
+import { clock, day, endMs, toMs, viewerTimezone } from './time';
 
 type Load = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'ready'; state: EventState };
 
@@ -317,11 +318,6 @@ export default function App() {
           </p>
         </div>
         <div className="event-summary">
-          <div className={`behind ${behindPlanMin > 0 ? 'behind-late' : ''}`} role="status">
-            <span className="behind-value">
-              {behindPlanMin > 0 ? `${minutesText(behindPlanMin)} behind plan` : 'On plan'}
-            </span>
-          </div>
           {undoInfo && (
             <button
               type="button"
@@ -347,6 +343,19 @@ export default function App() {
           )}
         </div>
       </header>
+
+      <StatusBoard
+        event={event}
+        conflicts={conflicts}
+        now={now}
+        behindPlanMin={behindPlanMin}
+        busy={busy}
+        onReportLate={(id) => {
+          if (preview && preview.itemId !== id) setPreview(null);
+          setPreviewError(null);
+          setSelectedId(id);
+        }}
+      />
 
       {undoInfo && <p className="subtle undo-hint">Last change: {undoInfo.label}</p>}
 
@@ -398,6 +407,13 @@ export default function App() {
           setSelectedId((cur) => (cur === id ? null : id));
         }}
       />
+
+      <ul className="legend" aria-label="What the card styles mean">
+        <li><span className="key key-live" aria-hidden="true" />On now</li>
+        <li><span className="key key-flex" aria-hidden="true" />Can shrink</li>
+        <li><span className="key key-fixed" aria-hidden="true" />Fixed time</li>
+        <li><span className="key key-risk" aria-hidden="true" />Can’t start on time</li>
+      </ul>
 
       <div className="panels">
         {selected ? (

@@ -46,7 +46,7 @@ export function ImpactPanel({ event, result, mode, comments, applying, onApply, 
             {moved.length === 0
               ? 'Nothing else moves.'
               : `${moved.length} other ${moved.length === 1 ? 'item changes' : 'items change'}.`}
-            {mode === 'preview' && ' Dashed outlines on the timeline show the new times. Nothing is saved yet.'}
+            {mode === 'preview' && ' Dashed cards on the timeline show the new times. Nothing is saved yet.'}
           </p>
         </div>
         {mode === 'preview' ? (

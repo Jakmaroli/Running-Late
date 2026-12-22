@@ -223,6 +223,7 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                   `item-${item.status}`,
                   layout.compact ? 'item-compact' : '',
                   item.fixedStart ? 'item-fixed' : '',
+                  !item.fixedStart && item.status === 'upcoming' && item.minDurationMin < item.originalDurationMin ? 'item-flex' : '',
                   conflict ? 'item-conflict' : '',
                   change ? 'item-previewing' : '',
                   selectedId === item.id ? 'item-selected' : '',
@@ -240,6 +241,9 @@ export function Timeline({ event, conflicts, now, selectedId, onSelect, preview,
                     onClick={() => onSelect(item.id)}
                   >
                     {containsNow && <span className="now-tick" style={{ left: x(now) - left }} aria-hidden="true" />}
+                    {item.status === 'live' && containsNow && (
+                      <span className="item-progress" style={{ width: `${((now - start) / (end - start)) * 100}%` }} aria-hidden="true" />
+                    )}
                     <span className="item-title">{item.title}</span>
                     {layout.time !== 'none' && (
                       <span className="item-time">{layout.time === 'range' ? range(start, end, tz) : clock(start, tz)}</span>
