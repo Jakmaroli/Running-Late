@@ -4,12 +4,16 @@
 import { invoke } from '@forge/bridge';
 import type { ItemStatus, ReplanResult } from '../../../src/engine';
 import type { ApiResult, ApplyResponse, EventState } from '../../../src/shared/api';
+import type { EventInput, FieldError } from '../../../src/shared/eventInput';
 
 export class ApiError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** Per-row problems from the server, for the event form. */
+  readonly details?: FieldError[];
+  constructor(code: string, message: string, details?: FieldError[]) {
     super(message);
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -48,7 +52,7 @@ async function call<T>(key: string, payload?: Record<string, unknown>, saves = f
   if (!res || typeof res !== 'object' || !('ok' in res)) {
     throw new ApiError('INTERNAL', 'Got an unexpected reply. Reload the page and try again.');
   }
-  if (!res.ok) throw new ApiError(res.error.code, res.error.message);
+  if (!res.ok) throw new ApiError(res.error.code, res.error.message, res.error.details);
   return res.data;
 }
 
@@ -71,5 +75,9 @@ export const api = {
     call<ReplanResult>('previewDelay', { eventId, itemId, delayMin }),
   applyDelay: (eventId: string, itemId: string, delayMin: number, expectedVersion: number) =>
     call<ApplyResponse>('applyDelay', { eventId, itemId, delayMin, expectedVersion }, true),
+  createEvent: (event: EventInput, replacing: { eventId: string; version: number } | null) =>
+    call<EventState>('createEvent', { event, replacing }, true),
+  updateEvent: (eventId: string, expectedVersion: number, event: EventInput) =>
+    call<EventState>('updateEvent', { eventId, expectedVersion, event }, true),
   undo: (eventId: string, expectedVersion: number) => call<EventState>('undo', { eventId, expectedVersion }, true),
 };

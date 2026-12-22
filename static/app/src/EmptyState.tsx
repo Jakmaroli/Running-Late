@@ -1,6 +1,7 @@
 interface Props {
   loading: boolean;
   onLoadSample: () => void;
+  onNewEvent: () => void;
 }
 
 /** Decorative: a clock beside a run-of-show with one block pushed later. */
@@ -22,18 +23,23 @@ function Illustration() {
   );
 }
 
-export function EmptyState({ loading, onLoadSample }: Props) {
+export function EmptyState({ loading, onLoadSample, onNewEvent }: Props) {
   return (
     <section className="empty">
       <Illustration />
       <h2 className="empty-title">No event yet</h2>
       <p className="empty-text">
-        Running Late shows your run of show by room and replans the rest of the day when something runs over. Load a
-        sample 24-hour hackathon to try it.
+        Running Late shows your run of show by room and replans the rest of the day when something runs over. Create your
+        own event, or load a sample 24-hour hackathon to try it.
       </p>
-      <button type="button" className="btn btn-primary" onClick={onLoadSample} disabled={loading} aria-busy={loading}>
-        {loading ? 'Loading sample…' : 'Load sample event'}
-      </button>
+      <div className="empty-actions">
+        <button type="button" className="btn btn-primary" onClick={onLoadSample} disabled={loading} aria-busy={loading}>
+          {loading ? 'Loading sample…' : 'Load sample event'}
+        </button>
+        <button type="button" className="btn btn-default" onClick={onNewEvent} disabled={loading}>
+          New event
+        </button>
+      </div>
     </section>
   );
 }

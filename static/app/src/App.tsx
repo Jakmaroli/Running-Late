@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
-import { replan, ReplanError } from '../../../src/engine';
+import { instantToZoned, replan, ReplanError } from '../../../src/engine';
 import type { ItemStatus, ReplanResult, RunEvent } from '../../../src/engine';
 import type { EventState } from '../../../src/shared/api';
+import { eventToInput } from '../../../src/shared/eventInput';
+import type { EventInput } from '../../../src/shared/eventInput';
 import { api, ApiError } from './api';
 import { EmptyState } from './EmptyState';
+import { EventForm } from './EventForm';
 import { ImpactPanel } from './ImpactPanel';
 import { ItemDetail } from './ItemDetail';
 import { Timeline } from './Timeline';
@@ -53,6 +56,7 @@ export default function App() {
   const [undoing, setUndoing] = useState(false);
   const [impact, setImpact] = useState<{ event: RunEvent; result: ReplanResult } | null>(null);
   const [animate, setAnimate] = useState(false);
+  const [screen, setScreen] = useState<'timeline' | 'create' | 'edit'>('timeline');
   const animTimer = useRef<number | undefined>(undefined);
   const now = useNow();
 
@@ -151,11 +155,76 @@ export default function App() {
 
   const { event, conflicts, behindPlanMin, undo: undoInfo } = load.state;
 
+  const blankEvent = (): EventInput => {
+    const date = instantToZoned(Date.now(), timezone).slice(0, 10);
+    return {
+      name: '',
+      date,
+      timezone,
+      items: [
+        {
+          id: `r-${crypto.randomUUID().slice(0, 8)}`,
+          title: '',
+          start: `${date}T09:00`,
+          durationMin: 60,
+          minDurationMin: 60,
+          location: '',
+          ownerName: '',
+          fixedStart: false,
+          dependsOn: [],
+          jiraIssueKey: '',
+        },
+      ],
+    };
+  };
+
+  const openForm = (which: 'create' | 'edit') => {
+    setNotice(null);
+    setPreview(null);
+    setPreviewError(null);
+    setConfirmReset(false);
+    setScreen(which);
+  };
+
+  // Saving throws on failure so the form can show the problems beside the rows.
+  const saveNewEvent = async (input: EventInput) => {
+    const state = await api.createEvent(input, event ? { eventId: event.id, version: event.version } : null);
+    showState(state);
+    setImpact(null);
+    setSelectedId(null);
+    setScreen('timeline');
+    setAnnouncement(`Event ${input.name.trim()} created.`);
+  };
+
+  const saveEventEdits = async (input: EventInput) => {
+    if (!event) return;
+    const state = await api.updateEvent(event.id, event.version, input);
+    showState(state);
+    setImpact(null);
+    setScreen('timeline');
+    setAnnouncement('Event saved.');
+  };
+
+  if (screen !== 'timeline' && (screen === 'create' || event)) {
+    return (
+      <main className="page">
+        <EventForm
+          key={screen}
+          mode={screen}
+          initial={screen === 'edit' && event ? eventToInput(event) : blankEvent()}
+          replacingName={screen === 'create' ? event?.name : undefined}
+          onSubmit={screen === 'edit' ? saveEventEdits : saveNewEvent}
+          onCancel={() => setScreen('timeline')}
+        />
+      </main>
+    );
+  }
+
   if (!event) {
     return (
       <main className="page">
         {notice && <NoticeBanner notice={notice} onReload={refresh} onDismiss={() => setNotice(null)} />}
-        <EmptyState loading={loadingSample} onLoadSample={loadSample} />
+        <EmptyState loading={loadingSample} onLoadSample={loadSample} onNewEvent={() => openForm('create')} />
       </main>
     );
   }
@@ -260,6 +329,12 @@ export default function App() {
               {undoing ? 'Undoing…' : 'Undo last change'}
             </button>
           )}
+          <button type="button" className="btn btn-default" onClick={() => openForm('edit')} disabled={busy}>
+            Edit event
+          </button>
+          <button type="button" className="btn btn-default" onClick={() => openForm('create')} disabled={busy}>
+            New event
+          </button>
           {event.id === SAMPLE_ID && !confirmReset && (
             <button type="button" className="btn btn-subtle" onClick={() => setConfirmReset(true)} disabled={busy}>
               Reset sample

@@ -17,6 +17,7 @@ import {
   ReplanResult,
 } from '../engine';
 import type { ApplyResponse, EventState, StoredEvent } from '../shared/api';
+import { EventInput, inputToStored, validateEventInput } from '../shared/eventInput';
 import { AppError } from './errors';
 import { Kv } from './kv';
 
@@ -108,7 +109,10 @@ export async function loadSample(kv: Kv, timezone: string, now: Date): Promise<E
       version: (existing?.version ?? 0) + 1,
       updatedAt: now.toISOString(),
     };
-    await kv.write([[eventKey(event.id), event], [ACTIVE_KEY, event.id]], [undoKey(event.id)]);
+    // If a different event (one the user created) was active, it is replaced and removed.
+    const activeId = await kv.get<string>(ACTIVE_KEY);
+    const replaced = activeId && activeId !== event.id ? [eventKey(activeId), undoKey(activeId)] : [];
+    await kv.write([[eventKey(event.id), event], [ACTIVE_KEY, event.id]], [undoKey(event.id), ...replaced]);
     return stateOf(kv, event);
   });
 }
@@ -206,5 +210,68 @@ export async function undo(
     const restored: StoredEvent = { ...snap.event, version: event.version + 1, updatedAt: now.toISOString() };
     await kv.write([[eventKey(restored.id), restored]], [undoKey(restored.id)]);
     return stateOf(kv, restored);
+  });
+}
+
+function assertValidInput(input: EventInput): void {
+  const errors = validateEventInput(input);
+  if (errors.length > 0) {
+    throw new AppError('INVALID_INPUT', 'Fix the highlighted fields and save again.', errors);
+  }
+}
+
+/**
+ * Create a new event and make it the active one, replacing the current event.
+ * `replacing` names the event (and version) the user saw when they chose to replace it;
+ * if the active event has changed since, nothing is replaced.
+ */
+export async function createEvent(
+  kv: Kv,
+  input: EventInput,
+  replacing: { eventId: string; version: number } | null,
+  now: Date,
+  newId: string,
+): Promise<EventState> {
+  assertValidInput(input);
+  return withLock(kv, 'active', async () => {
+    const activeId = await kv.get<string>(ACTIVE_KEY);
+    const current = activeId ? await kv.get<StoredEvent>(eventKey(activeId)) : undefined;
+    if (current && (!replacing || replacing.eventId !== current.id || replacing.version !== current.version)) {
+      throw new AppError(
+        'VERSION_CONFLICT',
+        `“${current.name}” changed (or was replaced) after you opened this form. Reload to see it, then try again.`,
+      );
+    }
+    const event = inputToStored(input, newId, 1, now);
+    await kv.write(
+      [
+        [eventKey(event.id), event],
+        [ACTIVE_KEY, event.id],
+      ],
+      current ? [eventKey(current.id), undoKey(current.id)] : [],
+    );
+    return stateOf(kv, event);
+  });
+}
+
+/** Save edits to the event's details and rows. Clears Undo, because the plan itself was edited. */
+export async function updateEvent(
+  kv: Kv,
+  input: { eventId: string; expectedVersion: number; event: EventInput },
+  now: Date,
+): Promise<EventState> {
+  assertValidInput(input.event);
+  return withLock(kv, input.eventId, async () => {
+    const existing = await loadEvent(kv, input.eventId);
+    assertVersion(existing, input.expectedVersion);
+    // Changing the zone would silently move every start time, so it is fixed once the event exists.
+    if (input.event.timezone !== existing.timezone) {
+      throw new AppError('INVALID_INPUT', 'Fix the highlighted fields and save again.', [
+        { row: null, field: 'timezone', message: 'The timezone can’t be changed after the event is created.' },
+      ]);
+    }
+    const next = inputToStored(input.event, existing.id, existing.version + 1, now, existing);
+    await kv.write([[eventKey(next.id), next]], [undoKey(next.id)]);
+    return stateOf(kv, next);
   });
 }

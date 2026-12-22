@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@forge/kvs', () => ({ kvs: {}, ForgeKvsAPIError: class {} }));
 
-const ctl = vi.hoisted(() => ({ hang: new Set<string>() }));
+const ctl = vi.hoisted(() => ({
+  hang: new Set<string>(),
+  fail: new Map<string, { code: string; message: string; details?: unknown[] }>(),
+}));
 const data = new Map<string, unknown>();
 const clone = <T,>(x: T): T => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
 const kv = {
@@ -24,18 +27,25 @@ vi.mock('@forge/bridge', async () => {
   const store = await import('../../../src/backend/store');
   const v = await import('../../../src/backend/validate');
   const { AppError } = await import('../../../src/backend/errors');
+  let idCounter = 0;
   const routes: Record<string, (p: unknown) => Promise<unknown>> = {
     getState: () => store.getState(kv),
     loadSample: (p) => store.loadSample(kv, v.parseLoadSample(p).timezone, new Date()),
     setStatus: (p) => store.setStatus(kv, v.parseSetStatus(p), new Date()),
     previewDelay: (p) => store.previewDelay(kv, v.parsePreview(p)),
     applyDelay: (p) => store.applyDelay(kv, v.parseApply(p), new Date()),
+    createEvent: (p) => {
+      const { input, replacing } = v.parseCreateEvent(p);
+      return store.createEvent(kv, input, replacing, new Date(), `ev-t${++idCounter}`);
+    },
+    updateEvent: (p) => store.updateEvent(kv, v.parseUpdateEvent(p), new Date()),
     undo: (p) => store.undo(kv, v.parseUndo(p), new Date()),
   };
   return {
     invoke: async (key: string, payload: unknown) => {
       // Simulate a resolver call that never settles.
       if (ctl.hang.has(key)) return new Promise(() => undefined);
+      if (ctl.fail.has(key)) return { ok: false, error: ctl.fail.get(key) };
       try {
         return { ok: true, data: clone(await routes[key](payload ?? {})) };
       } catch (e) {
@@ -55,6 +65,7 @@ import App from '../src/App';
 beforeEach(() => {
   data.clear();
   ctl.hang.clear();
+  ctl.fail.clear();
 });
 afterEach(() => {
   cleanup();

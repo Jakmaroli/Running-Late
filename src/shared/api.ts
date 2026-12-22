@@ -1,6 +1,7 @@
 // Types shared by the resolver and the Custom UI. Types only: no runtime code.
 
 import type { Conflict, EventItem, ReplanResult, RunEvent } from '../engine';
+import type { FieldError } from './eventInput';
 
 export interface StoredItem extends EventItem {
   originalStart: string;
@@ -30,4 +31,4 @@ export interface ApplyResponse {
 
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string } };
+  | { ok: false; error: { code: string; message: string; details?: FieldError[] } };

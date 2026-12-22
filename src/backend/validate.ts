@@ -2,6 +2,7 @@
 // backend never trusts it.
 
 import { ItemStatus } from '../engine';
+import type { EventInput, ItemInput } from '../shared/eventInput';
 import { AppError } from './errors';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -82,4 +83,59 @@ export function parseApply(payload: unknown) {
 export function parseUndo(payload: unknown) {
   const o = asObject(payload);
   return { eventId: id(o, 'eventId'), expectedVersion: version(o) };
+}
+
+// ---- Create / edit event ----
+
+function malformed(): never {
+  throw new AppError('INVALID_INPUT', 'The request was malformed. Reload the page and try again.');
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : malformed());
+/** Blank or missing numbers arrive as null; they become NaN and fail field validation with a clear message. */
+const num = (v: unknown): number => (typeof v === 'number' ? v : v === null || v === undefined ? NaN : malformed());
+
+function parseItemInput(raw: unknown): ItemInput {
+  const o = asObject(raw);
+  const dependsOn = o.dependsOn === undefined ? [] : o.dependsOn;
+  if (!Array.isArray(dependsOn) || dependsOn.some((d) => typeof d !== 'string')) malformed();
+  if (typeof o.fixedStart !== 'boolean' && o.fixedStart !== undefined) malformed();
+  return {
+    id: text(o.id),
+    title: text(o.title),
+    start: text(o.start),
+    durationMin: num(o.durationMin),
+    minDurationMin: num(o.minDurationMin),
+    location: text(o.location),
+    ownerName: text(o.ownerName),
+    fixedStart: o.fixedStart === true,
+    dependsOn: dependsOn as string[],
+    jiraIssueKey: text(o.jiraIssueKey),
+  };
+}
+
+function parseEventInput(raw: unknown): EventInput {
+  const o = asObject(raw);
+  if (!Array.isArray(o.items) || o.items.length > 200) malformed();
+  return {
+    name: text(o.name),
+    date: text(o.date),
+    timezone: text(o.timezone),
+    items: o.items.map(parseItemInput),
+  };
+}
+
+export function parseCreateEvent(payload: unknown) {
+  const o = asObject(payload);
+  let replacing: { eventId: string; version: number } | null = null;
+  if (o.replacing !== null && o.replacing !== undefined) {
+    const r = asObject(o.replacing);
+    replacing = { eventId: id(r, 'eventId'), version: version({ expectedVersion: r.version }) };
+  }
+  return { input: parseEventInput(o.event), replacing };
+}
+
+export function parseUpdateEvent(payload: unknown) {
+  const o = asObject(payload);
+  return { eventId: id(o, 'eventId'), expectedVersion: version(o), event: parseEventInput(o.event) };
 }

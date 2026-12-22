@@ -2,6 +2,7 @@
 // payload, then returns { ok, data } or { ok: false, error } so the UI
 // can always show a readable message instead of a raw exception.
 
+import { randomUUID } from 'node:crypto';
 import Resolver from '@forge/resolver';
 import type { ApiResult } from './shared/api';
 import { AppError } from './backend/errors';
@@ -16,7 +17,9 @@ function handle<T>(fn: (payload: unknown) => Promise<T>) {
     try {
       return { ok: true, data: await fn(payload) };
     } catch (err) {
-      if (err instanceof AppError) return { ok: false, error: { code: err.code, message: err.message } };
+      if (err instanceof AppError) {
+        return { ok: false, error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } };
+      }
       console.error('Unexpected resolver error', err);
       return { ok: false, error: { code: 'INTERNAL', message: 'Something went wrong on our side. Try again.' } };
     }
@@ -35,6 +38,11 @@ resolver.define('loadSample', handle((p) => store.loadSample(forgeKv, v.parseLoa
 resolver.define('setStatus', handle((p) => store.setStatus(forgeKv, v.parseSetStatus(p), new Date())));
 resolver.define('previewDelay', handle((p) => store.previewDelay(forgeKv, v.parsePreview(p))));
 resolver.define('applyDelay', handle((p) => store.applyDelay(forgeKv, v.parseApply(p), new Date())));
+resolver.define('createEvent', handle((p) => {
+  const { input, replacing } = v.parseCreateEvent(p);
+  return store.createEvent(forgeKv, input, replacing, new Date(), `ev-${randomUUID().slice(0, 8)}`);
+}));
+resolver.define('updateEvent', handle((p) => store.updateEvent(forgeKv, v.parseUpdateEvent(p), new Date())));
 resolver.define('undo', handle((p) => store.undo(forgeKv, v.parseUndo(p), new Date())));
 
 export const handler = resolver.getDefinitions();

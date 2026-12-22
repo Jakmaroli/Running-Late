@@ -10,3 +10,4 @@ export {
 export { buildSampleEvent, SAMPLE_EVENT_ID } from './sample';
 export { notifyMessages, shortenedItems } from './messages';
 export type { PersonMessage, Shortened } from './messages';
+export { zonedToInstant, instantToZoned, isValidDate } from './zoned';
