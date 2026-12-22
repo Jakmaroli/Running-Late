@@ -5,16 +5,20 @@
   "license": "MIT",
   "private": true,
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "eslint": "^8.56.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@forge/resolver": "2.0.2"
+    "@forge/kvs": "^2.1.5",
+    "@forge/resolver": "^2.0.2"
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:ui": "npm --prefix static/app run build",
+    "check": "npm run typecheck && npm test && npm --prefix static/app run typecheck"
   }
 }

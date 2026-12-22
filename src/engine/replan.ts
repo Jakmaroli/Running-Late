@@ -95,6 +95,15 @@ function validate(event: RunEvent): Map<string, EventItem> {
       );
     }
     parseInstant(item.plannedStart, `"${item.title}" plannedStart`);
+    if (item.originalStart !== undefined) {
+      parseInstant(item.originalStart, `"${item.title}" originalStart`);
+    }
+    if (
+      item.originalDurationMin !== undefined &&
+      (!Number.isFinite(item.originalDurationMin) || item.originalDurationMin <= 0)
+    ) {
+      throw new ReplanError('INVALID_INPUT', `"${item.title}": originalDurationMin must be greater than 0`);
+    }
     byId.set(item.id, item);
   }
   for (const item of event.items) {
@@ -110,12 +119,24 @@ function validate(event: RunEvent): Map<string, EventItem> {
   return byId;
 }
 
+/** Start/end of the original plan, falling back to the current times. */
+function planTimes(it: EventItem): Times {
+  const startStr = it.originalStart ?? it.plannedStart;
+  const durMin = it.originalDurationMin ?? it.durationMin;
+  const start = parseInstant(startStr, `"${it.title}" originalStart`);
+  const dur = durMin * MS_PER_MIN;
+  return { start, end: start + dur, dur };
+}
+
 /**
  * Edges along which delay can travel:
  *  - dependency: A -> B when B.dependsOn includes A
- *  - location:   A -> B when both share a location and A ends at or before B starts
- * Items that overlap in the original plan at one location are treated as
- * deliberately concurrent and do not push each other.
+ *  - location:   A -> B when both share a location and, in the ORIGINAL plan,
+ *                A ended at or before B started.
+ * Using the original plan keeps the room order stable after earlier delays
+ * have made items overlap (e.g. a talk now running into a fixed item).
+ * Items that overlapped in the original plan are deliberately concurrent and
+ * do not push each other.
  */
 function buildEdges(items: EventItem[], orig: Map<string, Times>): Edge[] {
   const edges: Edge[] = [];
@@ -215,18 +236,7 @@ export function replan(event: RunEvent, itemId: string, delayMin: number): Repla
     orig.set(it.id, { start, end: start + dur, dur });
   }
 
-  const edges = buildEdges(items, orig);
-  const order = topoSort(items, edges, byId);
-  const preds = new Map<string, Edge[]>();
-  const succs = new Map<string, Edge[]>();
-  for (const it of items) {
-    preds.set(it.id, []);
-    succs.set(it.id, []);
-  }
-  for (const e of edges) {
-    preds.get(e.to)!.push(e);
-    succs.get(e.from)!.push(e);
-  }
+  const { order, preds, succs } = graphOf(event, byId);
 
   const next = new Map<string, Times>();
   const conflicts: Conflict[] = [];
@@ -254,35 +264,20 @@ export function replan(event: RunEvent, itemId: string, delayMin: number): Repla
 
     // How far each predecessor pushes this item: its overrun minus the idle gap between them.
     let push = 0;
-    let cause: Edge | undefined;
     for (const e of preds.get(id)!) {
       const po = orig.get(e.from)!;
       const pn = next.get(e.from)!;
       const gap = Math.max(0, o.start - po.end);
-      const p = Math.max(0, pn.end - po.end - gap);
-      if (p > push) {
-        push = p;
-        cause = e;
-      }
+      push = Math.max(push, pn.end - po.end - gap);
     }
 
     if (it.fixedStart) {
       next.set(id, { ...o });
-      if (push > 0 && cause) {
-        const c = byId.get(cause.from)!;
-        const causeEnd = formatClock(next.get(cause.from)!.end, event.timezone);
-        conflicts.push({
-          itemId: id,
-          title: it.title,
-          ownerName: it.ownerName,
-          fixedStart: toIso(o.start),
-          missedMin: Math.round(push / MS_PER_MIN),
-          causeItemId: c.id,
-          reason:
-            cause.kind === 'dependency'
-              ? `"${it.title}" needs "${c.title}" first, which now ends at ${causeEnd}`
-              : `"${c.title}" now holds ${it.location} until ${causeEnd}`,
-        });
+      // Only report fixed items this delay made worse; the miss is the TOTAL
+      // minutes between the fixed start and the latest predecessor end.
+      if (push > 0) {
+        const miss = worstPredecessor(id, preds, next, o.start);
+        if (miss) conflicts.push(describeConflict(event, byId, it, o.start, miss, next));
       }
       continue;
     }
@@ -366,6 +361,112 @@ export function replan(event: RunEvent, itemId: string, delayMin: number): Repla
     notify: [...people.values()],
     unassignedItemIds,
   };
+}
+
+interface Graph {
+  edges: Edge[];
+  order: string[];
+  preds: Map<string, Edge[]>;
+  succs: Map<string, Edge[]>;
+}
+
+function graphOf(event: RunEvent, byId: Map<string, EventItem>): Graph {
+  const plan = new Map<string, Times>();
+  for (const it of event.items) plan.set(it.id, planTimes(it));
+  const edges = buildEdges(event.items, plan);
+  const order = topoSort(event.items, edges, byId);
+  const preds = new Map<string, Edge[]>();
+  const succs = new Map<string, Edge[]>();
+  for (const it of event.items) {
+    preds.set(it.id, []);
+    succs.set(it.id, []);
+  }
+  for (const e of edges) {
+    preds.get(e.to)!.push(e);
+    succs.get(e.from)!.push(e);
+  }
+  return { edges, order, preds, succs };
+}
+
+interface Miss {
+  edge: Edge;
+  missedMs: number;
+}
+
+function worstPredecessor(
+  id: string,
+  preds: Map<string, Edge[]>,
+  times: Map<string, Times>,
+  fixedStart: number,
+): Miss | undefined {
+  let worst: Miss | undefined;
+  for (const e of preds.get(id)!) {
+    const late = times.get(e.from)!.end - fixedStart;
+    if (late > 0 && (!worst || late > worst.missedMs)) worst = { edge: e, missedMs: late };
+  }
+  return worst;
+}
+
+function describeConflict(
+  event: RunEvent,
+  byId: Map<string, EventItem>,
+  it: EventItem,
+  fixedStart: number,
+  miss: Miss,
+  times: Map<string, Times>,
+): Conflict {
+  const c = byId.get(miss.edge.from)!;
+  const causeEnd = formatClock(times.get(c.id)!.end, event.timezone);
+  return {
+    itemId: it.id,
+    title: it.title,
+    ownerName: it.ownerName,
+    fixedStart: toIso(fixedStart),
+    missedMin: Math.round(miss.missedMs / MS_PER_MIN),
+    causeItemId: c.id,
+    reason:
+      miss.edge.kind === 'dependency'
+        ? `"${it.title}" needs "${c.title}" first, which now ends at ${causeEnd}`
+        : `"${c.title}" now holds ${it.location} until ${causeEnd}`,
+  };
+}
+
+/**
+ * Fixed items that, in the CURRENT schedule, cannot start on time because a
+ * dependency or the previous item in their room ends after their fixed start.
+ * Used by the timeline to warn that later times assume the fixed item starts on time.
+ */
+export function currentConflicts(event: RunEvent): Conflict[] {
+  const byId = validate(event);
+  const { preds } = graphOf(event, byId);
+  const times = new Map<string, Times>();
+  for (const it of event.items) {
+    const start = parseInstant(it.plannedStart, it.title);
+    times.set(it.id, { start, end: start + it.durationMin * MS_PER_MIN, dur: it.durationMin * MS_PER_MIN });
+  }
+  const out: Conflict[] = [];
+  for (const it of event.items) {
+    if (!it.fixedStart || it.status === 'done') continue;
+    const start = times.get(it.id)!.start;
+    const miss = worstPredecessor(it.id, preds, times, start);
+    if (miss) out.push(describeConflict(event, byId, it, start, miss, times));
+  }
+  return out;
+}
+
+/**
+ * Minutes behind the original plan: the largest amount any item now ends
+ * later than it was first planned to. 0 when on (or ahead of) plan.
+ */
+export function minutesBehindPlan(event: RunEvent): number {
+  let worst = 0;
+  for (const it of event.items) {
+    if (it.originalStart === undefined || it.originalDurationMin === undefined) continue;
+    const origEnd = Date.parse(it.originalStart) + it.originalDurationMin * MS_PER_MIN;
+    const curEnd = Date.parse(it.plannedStart) + it.durationMin * MS_PER_MIN;
+    worst = Math.max(worst, Math.round((curEnd - origEnd) / MS_PER_MIN));
+  }
+  return worst;
 }
 
 /** Return a copy of the event with the replanned times written into its items. */

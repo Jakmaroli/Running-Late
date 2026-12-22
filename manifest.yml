@@ -4,13 +4,16 @@ modules:
       resource: main
       resolver:
         function: resolver
-      title: running-late
+      title: Running Late
   function:
     - key: resolver
       handler: index.handler
 resources:
   - key: main
-    path: static/hello-world/build
+    path: static/app/build
+permissions:
+  scopes:
+    - storage:app
 app:
   runtime:
     name: nodejs26.x

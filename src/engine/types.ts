@@ -18,6 +18,13 @@ export interface EventItem {
   fixedStart: boolean;
   status: ItemStatus;
   jiraIssueKey?: string;
+  /**
+   * The plan as first saved. Never changed by a replan. Used to keep the
+   * room order stable after items have moved, and to show minutes behind plan.
+   * Optional so the engine also works on a bare plan.
+   */
+  originalStart?: string;
+  originalDurationMin?: number;
 }
 
 export interface RunEvent {

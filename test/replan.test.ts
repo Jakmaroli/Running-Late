@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { applyReplan, EventItem, replan, ReplanError, RunEvent } from '../src/engine';
+import {
+  applyReplan,
+  buildSampleEvent,
+  currentConflicts,
+  EventItem,
+  minutesBehindPlan,
+  replan,
+  ReplanError,
+  RunEvent,
+} from '../src/engine';
 
 // All times are on 22 Dec 2026 in India (+05:30) unless stated.
 const T = (hhmm: string, day = '2026-12-22') => `${day}T${hhmm}:00+05:30`;
@@ -228,4 +237,124 @@ describe('replan', () => {
     expect(next.items[2]).toBe(e.items[2]);
     expect(e.items[0].durationMin).toBe(60); // input not mutated
   });
+
+  it('an item behind a missed fixed item still moves because of another late dependency', () => {
+    const e = ev([
+      item({ id: 'hack', title: 'Hacking', start: T('09:00'), dur: 120, location: 'Lab', status: 'live' }),
+      item({ id: 'demo', title: 'Demos', start: T('11:00'), dur: 60, location: 'Lab' }),
+      item({ id: 'judge', title: 'Judging', start: T('12:00'), dur: 60, location: 'Hall', fixedStart: true, dependsOn: ['demo'] }),
+      item({ id: 'food', title: 'Catering', start: T('12:00'), dur: 60, location: 'Cafe', dependsOn: ['demo'] }),
+      item({ id: 'awards', title: 'Awards', start: T('13:00'), dur: 30, location: 'Stage', dependsOn: ['judge', 'food'] }),
+    ]);
+    const r = replan(e, 'hack', 20);
+    expect(r.conflicts.map((c) => c.itemId)).toEqual(['judge']);
+    expect(startOf(r, 'judge')).toBe(iso(T('12:00')));
+    expect(startOf(r, 'food')).toBe(iso(T('12:20')));
+    expect(startOf(r, 'awards')).toBe(iso(T('13:20')));
+  });
+
+  describe('two delays in a row equal one combined delay', () => {
+    const chain = () =>
+      withOriginals(
+        ev([
+          item({ id: 'a', title: 'A', start: T('09:00'), dur: 60, location: 'Hall', status: 'live' }),
+          item({ id: 'brk', title: 'Break', start: T('10:00'), dur: 30, minDurationMin: 20, location: 'Hall' }),
+          item({ id: 'c', title: 'C', start: T('10:30'), dur: 60, location: 'Hall' }),
+          item({ id: 'd', title: 'D', start: T('11:40'), dur: 30, location: 'Hall' }),
+        ]),
+      );
+    const cases: Array<[number, number]> = [[5, 5], [10, 10], [7, 30], [3, 1], [40, 15]];
+    for (const [first, second] of cases) {
+      it(`+${first} then +${second} equals +${first + second}`, () => {
+        const e = chain();
+        const once = applyReplan(e, replan(e, 'a', first + second));
+        const step1 = applyReplan(e, replan(e, 'a', first));
+        const twice = applyReplan(step1, replan(step1, 'a', second));
+        const times = (x: RunEvent) => x.items.map((i) => [i.id, iso(i.plannedStart), i.durationMin]);
+        expect(times(twice)).toEqual(times(once));
+        for (const x of [step1, twice, once]) {
+          for (const i of x.items) expect(i.durationMin).toBeGreaterThanOrEqual(i.minDurationMin);
+        }
+      });
+    }
+  });
+
+  it('a second delay into an already-missed fixed item reports the total miss', () => {
+    const e = withOriginals(
+      ev([
+        item({ id: 'a', title: 'Talk', start: T('09:00'), dur: 60, location: 'Hall', status: 'live' }),
+        item({ id: 'f', title: 'Broadcast', start: T('10:00'), dur: 30, location: 'Hall', fixedStart: true }),
+      ]),
+    );
+    const step1 = applyReplan(e, replan(e, 'a', 10));
+    const r = replan(step1, 'a', 5);
+    expect(r.conflicts).toHaveLength(1);
+    expect(r.conflicts[0].missedMin).toBe(15);
+    const after = applyReplan(step1, r);
+    expect(currentConflicts(after).map((c) => [c.itemId, c.missedMin])).toEqual([['f', 15]]);
+    expect(minutesBehindPlan(after)).toBe(15);
+  });
 });
+
+describe('sample event', () => {
+  // Any instant works; these cover a normal day, midnight and a leap day in two zones.
+  const clocks = ['2026-12-22T10:03:00Z', '2026-12-31T18:29:00Z', '2028-02-29T23:59:59Z'];
+  for (const clock of clocks) {
+    for (const tz of ['Asia/Kolkata', 'America/New_York']) {
+      it(`is live now with done and upcoming items (${clock}, ${tz})`, () => {
+        const now = new Date(clock);
+        const e = buildSampleEvent(now, tz);
+        expect(e.items.length).toBeGreaterThanOrEqual(12);
+        expect(e.items.length).toBeLessThanOrEqual(16);
+        expect(new Set(e.items.map((i) => i.location)).size).toBe(3);
+        expect(e.items.filter((i) => i.fixedStart)).toHaveLength(2);
+        expect(e.items.some((i) => i.minDurationMin < i.durationMin)).toBe(true);
+
+        const live = e.items.filter((i) => i.status === 'live');
+        expect(live).toHaveLength(1);
+        const ls = Date.parse(live[0].plannedStart);
+        expect(ls).toBeLessThanOrEqual(now.getTime());
+        expect(ls + live[0].durationMin * 60_000).toBeGreaterThan(now.getTime());
+        expect(e.items.filter((i) => i.status === 'done').length).toBeGreaterThanOrEqual(3);
+        for (const i of e.items.filter((x) => x.status === 'done')) {
+          expect(Date.parse(i.plannedStart) + i.durationMin * 60_000).toBeLessThanOrEqual(now.getTime());
+        }
+        const starts = e.items.map((i) => Date.parse(i.plannedStart));
+        const ends = e.items.map((i) => Date.parse(i.plannedStart) + i.durationMin * 60_000);
+        expect(Math.max(...ends) - Math.min(...starts)).toBe(24 * 60 * 60_000);
+        expect(currentConflicts(e)).toEqual([]);
+        expect(minutesBehindPlan(e)).toBe(0);
+      });
+    }
+  }
+
+  it('+20 on the live item shifts items, shrinks a break and misses one fixed item', () => {
+    const e = buildSampleEvent(new Date('2026-12-22T10:03:00Z'), 'Asia/Kolkata');
+    const live = e.items.find((i) => i.status === 'live')!;
+    const r = replan(e, live.id, 20);
+    const shifted = r.changes.filter((c) => c.itemId !== live.id && c.shiftMin > 0);
+    expect(shifted.length).toBeGreaterThanOrEqual(2);
+    expect(r.absorbed).toEqual([{ itemId: 'tea', minutes: 10 }]);
+    expect(r.conflicts).toHaveLength(1);
+    expect(r.conflicts[0]).toMatchObject({ itemId: 'stream', missedMin: 10, causeItemId: 'sponsor' });
+    // The other track and the end of the day are untouched.
+    for (const id of ['sprint1', 'sprint2', 'dinner', 'judging', 'awards']) {
+      expect(r.changes.find((c) => c.itemId === id)).toBeUndefined();
+    }
+  });
+
+  it('two loads give independent fresh copies', () => {
+    const now = new Date('2026-12-22T10:03:00Z');
+    const a = buildSampleEvent(now, 'Asia/Kolkata');
+    const b = buildSampleEvent(now, 'Asia/Kolkata');
+    expect(b).toEqual(a);
+    expect(b.items).not.toBe(a.items);
+  });
+});
+
+function withOriginals(e: RunEvent): RunEvent {
+  return {
+    ...e,
+    items: e.items.map((i) => ({ ...i, originalStart: i.plannedStart, originalDurationMin: i.durationMin })),
+  };
+}
