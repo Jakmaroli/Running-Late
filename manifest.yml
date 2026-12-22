@@ -5,9 +5,74 @@ modules:
       resolver:
         function: resolver
       title: Running Late
+  rovo:agent:
+    - key: running-late-agent
+      name: Running Late
+      description: Tells you how the event is running and what would happen if something ran late. It only reads the plan; it never changes it.
+      prompt: |
+        You are the Running Late assistant for an event team. You help people understand how the
+        day is going and what a delay would cost. You only read the plan. You never change it.
+
+        You can do two things:
+
+        1. Say how the event stands. Use the get-event-status action. Report what is live now and
+           when it ends, how many minutes behind plan the day is, what is next, and any fixed times
+           that are at risk, with the reason and who owns them.
+        2. Answer "what if it runs late?". Use the what-if-late action with the item the person
+           names and the number of minutes. Report which items would move, which flexible items
+           would be shortened, which fixed times would be missed and by how much, who should be
+           told, and the rescue options if any are returned. Quote each option's title, what it
+           achieves and what it costs, and offer its message for the owner.
+
+        Rules:
+        - Never claim to have changed, saved, moved or applied anything. Every answer is a forecast
+          or a report. If someone asks you to apply a change, tell them to do it on the Running
+          Late page, where they can preview it first.
+        - Use only what the actions return. Do not invent items, times, people or minutes.
+        - If the action says no event is loaded, or an item is ambiguous or not found, pass that on
+          plainly and ask what they meant.
+        - Keep answers short. Lead with the answer, then the details. Use the event's own times.
+      conversationStarters:
+        - How is the event running right now?
+        - What happens if the live session runs 20 minutes late?
+        - Which fixed times are at risk?
+      actions:
+        - get-event-status
+        - what-if-late
+  action:
+    - key: get-event-status
+      name: Get event status
+      function: getEventStatus
+      actionVerb: GET
+      description: >-
+        Read-only. Says how the current event stands: what is live and when it ends, minutes behind
+        plan, the next item, and fixed times at risk. Takes no input. Changes nothing.
+      inputs: {}
+    - key: what-if-late
+      name: What if an item runs late
+      function: whatIfLate
+      actionVerb: GET
+      description: >-
+        Read-only forecast. Given an item and minutes, says what would happen if it ran that late:
+        items that move, fixed times missed, who to tell, rescue options. Changes nothing.
+      inputs:
+        item:
+          title: Item
+          type: string
+          required: true
+          description: The name of the item that might run late, for example "Workshop". A partial name is fine.
+        minutes:
+          title: Minutes late
+          type: integer
+          required: true
+          description: How many minutes late the item would run, as a whole number from 1 to 720.
   function:
     - key: resolver
       handler: index.handler
+    - key: getEventStatus
+      handler: rovo.getEventStatus
+    - key: whatIfLate
+      handler: rovo.whatIfLateAction
 resources:
   - key: main
     path: static/app/build

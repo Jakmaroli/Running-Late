@@ -22,6 +22,15 @@ event teams. It opens as a Jira global page.
   one. When editing, items you leave alone keep their status and history;
   changing an item's start or minutes makes the new values that item's plan.
   The timezone can't be changed once the event exists.
+- **Status board** above the timeline: how the day stands (on plan, or N min behind), what is on now and
+  when it ends, what is next, and the next fixed time. **Running late?** opens the live item.
+- **Rescue.** When a delay makes a fixed time miss, the page offers up to three fixes (move an item to a
+  free room, cut an item short, or run it after the fixed item), each with a small before-and-after
+  sketch and what it costs. Every option is checked against the whole plan (rooms, dependencies, other
+  fixed times) before it is offered, and the server re-checks it before saving. **Use this fix** saves
+  it, shows the message to send the owner, comments on the item's Jira issue if it has one, and can be
+  undone.
+- **Room status** on each row (in use until / free until), and a lock on fixed-time cards.
 - **Item details.** Select an item to see its current and planned times,
   owner, location and dependencies, and mark it **live** or **done**. If
   another item is still live in the same location, you're asked whether to
@@ -89,6 +98,13 @@ The only scope used for this is the classic `write:jira-work`: the granular
 alternative for the same call needs about eight beta scopes. It also lets an app
 create and edit issues, but the app only ever adds comments.
 
+## Rovo agent (development only, not yet verified in Rovo)
+
+A small Rovo agent, **Running Late**, with two read-only actions that reuse the same engine:
+`get-event-status` (what is live, minutes behind plan, fixed times at risk) and `what-if-late` (an item and
+minutes in; effect and rescue options out). Both are declared as `GET` actions, the code reads storage through
+a handle that has no write method, and tests prove it saves nothing. It needs no new permission.
+Whether it appears and answers in Rovo on a given site has to be checked on that site.
 ## Develop
 
 ```sh
