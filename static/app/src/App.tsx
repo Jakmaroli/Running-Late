@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
 import { instantToZoned, replan, ReplanError } from '../../../src/engine';
 import type { ItemStatus, ReplanResult, RunEvent } from '../../../src/engine';
-import type { EventState } from '../../../src/shared/api';
+import type { CommentResults, EventState } from '../../../src/shared/api';
 import { eventToInput } from '../../../src/shared/eventInput';
 import type { EventInput } from '../../../src/shared/eventInput';
 import { api, ApiError } from './api';
@@ -54,7 +54,7 @@ export default function App() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [undoing, setUndoing] = useState(false);
-  const [impact, setImpact] = useState<{ event: RunEvent; result: ReplanResult } | null>(null);
+  const [impact, setImpact] = useState<{ event: RunEvent; result: ReplanResult; comments?: CommentResults } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [screen, setScreen] = useState<'timeline' | 'create' | 'edit'>('timeline');
   const animTimer = useRef<number | undefined>(undefined);
@@ -273,10 +273,15 @@ export default function App() {
     try {
       // The server recomputes from the stored event at this version, so the saved
       // result matches the preview unless someone else saved first (then it is rejected).
-      const { state, result } = await api.applyDelay(event.id, preview.itemId, preview.delayMin, event.version);
-      setImpact({ event, result });
+      const { state, result, comments } = await api.applyDelay(event.id, preview.itemId, preview.delayMin, event.version);
+      setImpact({ event, result, comments });
       showState(state, true);
       setAnnouncement(`Applied +${preview.delayMin} min. ${result.changes.length} items changed.`);
+      if (comments.failed.length > 0) {
+        // The plan is saved either way; say exactly which issues did not get a comment.
+        const list = comments.failed.map((f) => `${f.issueKey} (${f.message})`).join('; ');
+        setNotice({ tone: 'warning', message: `The new plan is saved. Couldn’t comment on: ${list}.`, reload: false });
+      }
     } catch (err) {
       showError(err, 'Saving the new times');
     } finally {
@@ -427,7 +432,13 @@ export default function App() {
           />
         )}
         {!preview && impact && (
-          <ImpactPanel event={impact.event} result={impact.result} mode="applied" onDismiss={() => setImpact(null)} />
+          <ImpactPanel
+            event={impact.event}
+            result={impact.result}
+            comments={impact.comments}
+            mode="applied"
+            onDismiss={() => setImpact(null)}
+          />
         )}
       </div>
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { notifyMessages, shortenedItems } from '../../../src/engine';
+import { buildIssueComments, notifyMessages, shortenedItems } from '../../../src/engine';
 import type { ReplanResult, RunEvent } from '../../../src/engine';
+import type { CommentResults } from '../../../src/shared/api';
 import { clock, minutesText, toMs } from './time';
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   event: RunEvent;
   result: ReplanResult;
   mode: 'preview' | 'applied';
+  /** What happened with the Jira comments (applied mode). */
+  comments?: CommentResults;
   applying?: boolean;
   onApply?: () => void;
   onCancel?: () => void;
@@ -18,12 +21,13 @@ interface Props {
  * What a delay does, in priority order: missed fixed times, people to tell,
  * then breaks that were shortened.
  */
-export function ImpactPanel({ event, result, mode, applying, onApply, onCancel, onDismiss }: Props) {
+export function ImpactPanel({ event, result, mode, comments, applying, onApply, onCancel, onDismiss }: Props) {
   const tz = event.timezone;
   const target = event.items.find((i) => i.id === result.targetItemId);
   const messages = notifyMessages(event, result);
   const shortened = shortenedItems(event, result);
   const moved = result.changes.filter((c) => c.itemId !== result.targetItemId);
+  const willComment = buildIssueComments(event, result).map((c) => c.issueKey);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Move focus to the panel so keyboard and screen reader users land on the result.
@@ -112,6 +116,32 @@ export function ImpactPanel({ event, result, mode, applying, onApply, onCancel, 
           </ul>
         )}
       </div>
+
+      {mode === 'preview' && willComment.length > 0 && (
+        <p className="jira-note">
+          On Apply, Running Late will comment on {willComment.join(', ')} in Jira, as you.
+        </p>
+      )}
+      {mode === 'applied' && comments && (comments.posted.length > 0 || comments.failed.length > 0) && (
+        <div className="jira-note" role="status">
+          {comments.posted.length > 0 && <p>Commented on {comments.posted.join(', ')} in Jira.</p>}
+          {comments.failed.length > 0 && (
+            <>
+              <p className="jira-failed">
+                The new plan is saved, but{' '}
+                {comments.failed.length === 1 ? 'one comment' : `${comments.failed.length} comments`} couldn’t be posted:
+              </p>
+              <ul className="jira-failed-list">
+                {comments.failed.map((f) => (
+                  <li key={f.issueKey}>
+                    <strong>{f.issueKey}</strong>: {f.message}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

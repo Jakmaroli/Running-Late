@@ -1090,3 +1090,22 @@ p {
 .form-footer {
   padding-top: 4px;
 }
+
+/* ---------- Jira comment notes ---------- */
+
+.jira-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border, #091e4224);
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.jira-failed {
+  color: var(--ds-text-warning, #a54800);
+  font-weight: 600;
+}
+
+.jira-failed-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--ds-text, #172b4d);
+}

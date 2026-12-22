@@ -12,6 +12,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@forge/api": "^8.6.1",
     "@forge/kvs": "^2.1.5",
     "@forge/resolver": "^2.0.2"
   },

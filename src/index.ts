@@ -7,6 +7,8 @@ import Resolver from '@forge/resolver';
 import type { ApiResult } from './shared/api';
 import { AppError } from './backend/errors';
 import { forgeKv } from './backend/kv';
+import { applyAndComment } from './backend/apply';
+import { forgeJira } from './backend/jira';
 import * as store from './backend/store';
 import * as v from './backend/validate';
 
@@ -37,7 +39,7 @@ resolver.define('getState', async (req: { payload: unknown }) => {
 resolver.define('loadSample', handle((p) => store.loadSample(forgeKv, v.parseLoadSample(p).timezone, new Date())));
 resolver.define('setStatus', handle((p) => store.setStatus(forgeKv, v.parseSetStatus(p), new Date())));
 resolver.define('previewDelay', handle((p) => store.previewDelay(forgeKv, v.parsePreview(p))));
-resolver.define('applyDelay', handle((p) => store.applyDelay(forgeKv, v.parseApply(p), new Date())));
+resolver.define('applyDelay', handle((p) => applyAndComment(forgeKv, forgeJira, v.parseApply(p), new Date())));
 resolver.define('createEvent', handle((p) => {
   const { input, replacing } = v.parseCreateEvent(p);
   return store.createEvent(forgeKv, input, replacing, new Date(), `ev-${randomUUID().slice(0, 8)}`);

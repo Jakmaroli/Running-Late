@@ -176,7 +176,7 @@ export async function applyDelay(
   kv: Kv,
   input: { eventId: string; itemId: string; delayMin: number; expectedVersion: number },
   now: Date,
-): Promise<ApplyResponse> {
+): Promise<Omit<ApplyResponse, 'comments'>> {
   return withLock(kv, input.eventId, async () => {
     const event = await loadEvent(kv, input.eventId);
     assertVersion(event, input.expectedVersion);

@@ -24,9 +24,16 @@ export interface EventState {
   conflicts: Conflict[];
 }
 
+/** What happened with the Jira comments after an Apply. The saved plan is never affected by these. */
+export interface CommentResults {
+  posted: string[];
+  failed: Array<{ issueKey: string; message: string }>;
+}
+
 export interface ApplyResponse {
   state: EventState;
   result: ReplanResult;
+  comments: CommentResults;
 }
 
 export type ApiResult<T> =

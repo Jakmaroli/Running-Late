@@ -5,10 +5,23 @@ event teams. It opens as a Jira global page.
 
 ## What works today
 
-- **Timeline by location.** One row per room, hour ticks and a "now" line,
-  all in the event's timezone. Live, done and fixed items are styled
-  differently. Items that moved show how far (`+20 min`), and items that were
-  shortened show by how much (`−10 min`).
+- **Timeline by location.** One row per room, with hour ticks (240 px per
+  hour) and a "now" line, all in the event's timezone. The page opens scrolled
+  so "now" is near the left. Items of 20 minutes or more show their name
+  (wrapped to two lines) with the time and badges below; badges are shown whole
+  or not at all, and shorter items show a one-line name with details in the
+  tooltip. The "now" line runs behind the items and its label sits in the axis,
+  so it never covers text. Live, done and fixed items are styled differently,
+  and items that moved show how far.
+- **New event / Edit event.** Create your own event (name, date, timezone and a
+  table of rows: title, start, minutes, shortest minutes, location, owner,
+  fixed time, depends on, optional Jira issue key) from the empty state or the
+  header, and edit it later. Rows can be added, edited and deleted. Every rule
+  is checked on the server; problems show beside the row they belong to. You
+  are warned, and asked to confirm, before a new event replaces the current
+  one. When editing, items you leave alone keep their status and history;
+  changing an item's start or minutes makes the new values that item's plan.
+  The timezone can't be changed once the event exists.
 - **Item details.** Select an item to see its current and planned times,
   owner, location and dependencies, and mark it **live** or **done**. If
   another item is still live in the same location, you're asked whether to
@@ -60,7 +73,21 @@ the event's `version`; a save based on an older version is rejected with a
 snapshot is stored before each Apply for Undo. The resolver validates every
 request.
 
-Not built yet: Jira issue comments.
+## Jira comments
+
+When you **Apply** a delay, Running Late comments on the Jira issue linked to each
+item that moved, ended later, or has a fixed time now at risk: the old time,
+the new time and the reason (one comment per issue, even if several items share
+it). The preview lists the issues that will be commented on. Comments are posted
+as the person who clicked Apply, so Jira's own *Add comments* permission decides
+whether it works. If a comment fails (no permission, issue not found, Jira
+unreachable), the new plan is still saved and the page says which issue failed and
+why. At most 20 issues are commented on per Apply. **Undo does not post a
+correcting comment.**
+
+The only scope used for this is the classic `write:jira-work`: the granular
+alternative for the same call needs about eight beta scopes. It also lets an app
+create and edit issues, but the app only ever adds comments.
 
 ## Develop
 
